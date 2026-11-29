@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NYC Rat Sightings Analytics Dashboard — Aubrey Edwards (BITM 2812, Fall 2026)</title>
+  <!-- Esri ArcGIS Maps SDK for JavaScript (Dark Gray Vector Basemap) + Offline Canvas Fallback -->
+  <link rel="stylesheet" href="https://js.arcgis.com/4.29/esri/themes/dark/main.css" />
+  <script src="https://js.arcgis.com/4.29/"></script>
+  <style>
+    :root {
+      --bg-primary: #0b1120;
+      --bg-secondary: #131c31;
+      --bg-card: #162038;
+      --border-color: #273554;
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.25);
+      --success: #34d399;
+      --warning: #fbbf24;
+      --danger: #f43f5e;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg-primary);
+      color: var(--text-primary);
+      line-height: 1.5;
+      padding: 20px 28px;
+    }
+
+    /* Academic Course & Author Banner */
+    .course-banner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      background: linear-gradient(90deg, #172554 0%, #1e1b4b 100%);
+      border: 1px solid #3b82f6;
+      border-radius: 10px;
+      padding: 10px 18px;
+      margin-bottom: 18px;
+      font-size: 0.9rem;
+    }
+    .course-banner .author {
+      font-weight: 700;
+      color: #e0f2fe;
+      letter-spacing: 0.01em;
+    }
+    .course-banner .course-tag {
+      background: rgba(56, 189, 248, 0.18);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #7dd3fc;
+      padding: 3px 12px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 0.82rem;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border-color);
+      margin-bottom: 20px;
+    }
+
+    h1 { font-size: 1.55rem; font-weight: 700; letter-spacing: -0.02em; }
+    .subtitle { color: var(--text-secondary); font-size: 0.875rem; }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    select, button {
+      background: var(--bg-secondary);
+      color: var(--text-primary);
+      border: 1px solid var(--border-color);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    select:hover, button:hover { border-color: var(--accent); }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 22px;
+      border-bottom: 1px solid var(--border-color);
+      padding-bottom: 12px;
+    }
+
+    .tab-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-secondary);
+      font-weight: 600;
+      padding: 8px 18px;
+      border-radius: 8px;
+    }
+
+    .tab-btn.active {
+      background: var(--bg-card);
+      color: var(--accent);
+      border-color: var(--accent);
+      box-shadow: 0 0 12px var(--accent-glow);
+    }
+
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      margin-bottom: 22px;
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 20px;
+    }
+
+    .kpi-label { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-secondary); }
+    .kpi-value { font-size: 1.9rem; font-weight: 700; margin-top: 6px; color: var(--text-primary); }
+    .kpi-sub { font-size: 0.82rem; color: var(--text-secondary); margin-top: 4px; }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(430px, 1fr));
+      gap: 20px;
+    }
+
+    .card-title { font-size: 1.05rem; font-weight: 600; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+
+    canvas.chart-canvas { width: 100%; height: 310px; display: block; }
+
+    /* Heatmap Table */
+    .table-wrap { overflow-x: auto; margin-top: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; text-align: center; }
+    th, td { padding: 9px 8px; border: 1px solid var(--border-color); }
+    th { background: #0b1120; color: var(--text-secondary); font-weight: 600; }
+    td.row-label { text-align: left; font-weight: 600; background: #0b1120; color: var(--text-primary); }
+
+    /* Esri Map Container */
+    .map-wrapper {
+      position: relative;
+      width: 100%;
+      height: 580px;
+      background: #090d16;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border-color);
+    }
+
+    #esriMapDiv {
+      width: 100%;
+      height: 100%;
+    }
+
+    #fallbackMapCanvas {
+      width: 100%;
+      height: 100%;
+      display: none;
+    }
+
+    .map-toolbar {
+      position: absolute;
+      top: 14px;
+      left: 56px;
+      z-index: 15;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      background: rgba(11, 17, 32, 0.85);
+      padding: 6px;
+      border-radius: 10px;
+      border: 1px solid var(--border-color);
+      backdrop-filter: blur(6px);
+    }
+
+    .map-legend {
+      position: absolute;
+      bottom: 24px;
+      right: 14px;
+      z-index: 15;
+      background: rgba(11, 17, 32, 0.92);
+      border: 1px solid var(--border-color);
+      padding: 12px 14px;
+      border-radius: 8px;
+      font-size: 0.8rem;
+      min-width: 195px;
+    }
+
+    .legend-bar {
+      width: 100%;
+      height: 10px;
+      background: linear-gradient(90deg, #bae6fd, #38bdf8, #f59e0b, #f43f5e);
+      border-radius: 4px;
+      margin: 6px 0;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 6px;
+      color: var(--text-secondary);
+    }
+
+    .dot-swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .tooltip {
+      position: absolute;
+      pointer-events: none;
+      background: rgba(11, 17, 32, 0.96);
+      border: 1px solid var(--accent);
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      display: none;
+      z-index: 25;
+      max-width: 260px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Author & Course Header -->
+  <div class="course-banner">
+    <span class="author">Prepared by: Aubrey Edwards</span>
+    <span class="course-tag">Completed for BITM 2812 • Fall 2026</span>
+  </div>
+
+  <header>
+    <div>
+      <h1>NYC 311 Rat Sightings Interactive Dashboard</h1>
+      <div class="subtitle">Department of Health and Mental Hygiene (DOHMH) • 114,507 Records (Jan 2010 – Jun 2018)</div>
+    </div>
+    <div class="controls">
+      <label for="boroughFilter" class="subtitle" style="font-weight:600;">Borough Filter:</label>
+      <select id="boroughFilter">
+        <option value="ALL">All Boroughs (Citywide)</option>
+        <option value="BROOKLYN">Brooklyn</option>
+        <option value="MANHATTAN">Manhattan</option>
+        <option value="BRONX">Bronx</option>
+        <option value="QUEENS">Queens</option>
+        <option value="STATEN ISLAND">Staten Island</option>
+      </select>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="summary">1. Summary</button>
+    <button class="tab-btn" data-tab="trends">2. Monthly Trends</button>
+    <button class="tab-btn" data-tab="map">3. Interactive Map (Esri Geo)</button>
+  </nav>
+
+  <!-- TAB 1: SUMMARY -->
+  <section id="summary" class="tab-content active">
+    <div class="kpi-grid">
+      <div class="card">
+        <div class="kpi-label">Total Sightings</div>
+        <div class="kpi-value" id="kpiTotal">—</div>
+        <div class="kpi-sub" id="kpiTotalSub">—</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Most Affected Borough</div>
+        <div class="kpi-value" id="kpiTopBorough">—</div>
+        <div class="kpi-sub" id="kpiTopBoroughSub">—</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Cases Closed</div>
+        <div class="kpi-value" id="kpiClosedPct">—</div>
+        <div class="kpi-sub" id="kpiClosedSub">—</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Avg Days to Resolve</div>
+        <div class="kpi-value" id="kpiAvgDays">—</div>
+        <div class="kpi-sub" id="kpiMedDays">—</div>
+      </div>
+    </div>
+
+    <div class="charts-grid">
+      <div class="card">
+        <div class="card-title">Total Sightings Across the 5 Boroughs</div>
+        <canvas id="boroughChart" class="chart-canvas"></canvas>
+      </div>
+      <div class="card">
+        <div class="card-title">Sightings by Location / Building Type</div>
+        <canvas id="locationChart" class="chart-canvas"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: MONTHLY TRENDS -->
+  <section id="trends" class="tab-content">
+    <div class="card" style="margin-bottom: 20px;">
+      <div class="card-title">
+        <span>Monthly Sightings (2010–2018) with Linear Regression Trajectory & 12-Month Forecast</span>
+        <span id="trendBadge" style="font-size: 0.85rem; color: var(--warning); font-weight: 600;">—</span>
+      </div>
+      <div style="display:flex; gap:18px; font-size:0.8rem; color:var(--text-secondary); margin-bottom:10px;">
+        <span><strong style="color:#38bdf8;">━━</strong> Actual Monthly Sightings</span>
+        <span><strong style="color:#fbbf24;">┅┅</strong> Linear Regression Trend & Forecast</span>
+      </div>
+      <canvas id="trendChart" class="chart-canvas" style="height: 350px;"></canvas>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>Seasonal Heatmap Table (Month × Year)</span>
+        <span class="subtitle">Shaded from light (low volume) to dark/vivid (peak summer volume)</span>
+      </div>
+      <div class="table-wrap">
+        <table id="heatmapTable"></table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: INTERACTIVE MAP (ESRI GEO) -->
+  <section id="map" class="tab-content">
+    <div class="card">
+      <div class="card-title">
+        <span>Esri Geographic Intelligence Map — NYC Zip Code Hotspots & Case Pins</span>
+        <span class="subtitle" id="mapStatusNote">Powered by Esri ArcGIS Dark Gray Basemap • Click any circle or pin for case details</span>
+      </div>
+      <div class="map-wrapper" id="mapWrapper">
+        <div class="map-toolbar">
+          <button id="btnZipLayer" style="border-color: var(--accent);">Zip Code Circles: ON</button>
+          <button id="btnPinLayer">Sample Sighting Pins: OFF</button>
+          <button id="btnResetMap">Reset NYC View</button>
+        </div>
+        <div id="esriMapDiv"></div>
+        <canvas id="fallbackMapCanvas"></canvas>
+        <div class="map-legend">
+          <div style="font-weight: 600; margin-bottom:4px;">Zip Code Sightings</div>
+          <div class="legend-bar"></div>
+          <div style="display:flex; justify-content:space-between; color:var(--text-secondary); font-size:0.75rem;">
+            <span>&lt; 250</span><span>1,000</span><span>2,000+</span>
+          </div>
+          <div class="legend-item" id="pinLegendRow" style="display:none; border-top:1px solid var(--border-color); padding-top:6px;">
+            <span class="dot-swatch" style="background:#fbbf24; border:1px solid #fff;"></span>
+            <span>Individual 311 Case Pin</span>
+          </div>
+        </div>
+        <div class="tooltip" id="mapTooltip"></div>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    const DATA = {"summary": {"ALL": {"total": 114507, "closed": 83092, "avgDays": 14.85, "medDays": 9.0, "topBorough": "Brooklyn", "topCount": 39487, "locations": {"3+ Family Apt. Building": 46706, "1-2 Family Dwelling": 21896, "Other": 16831, "3+ Family Mixed Use": 8816, "Commercial Building": 5740, "Vacant Lot": 3962, "Other / Misc": 3912, "Construction Site": 2613, "Vacant Building": 2074, "1-2 Family Mixed Use": 1957}, "monthly": {"2010-01": 528, "2010-02": 425, "2010-03": 831, "2010-04": 912, "2010-05": 1066, "2010-06": 1161, "2010-07": 1289, "2010-08": 1321, "2010-09": 1040, "2010-10": 875, "2010-11": 651, "2010-12": 435, "2011-01": 459, "2011-02": 563, "2011-03": 825, "2011-04": 977, "2011-05": 1126, "2011-06": 1250, "2011-07": 1041, "2011-08": 1131, "2011-09": 1084, "2011-10": 835, "2011-11": 595, "2011-12": 568, "2012-01": 669, "2012-02": 589, "2012-03": 791, "2012-04": 798, "2012-05": 1143, "2012-06": 1076, "2012-07": 1177, "2012-08": 1269, "2012-09": 1024, "2012-10": 899, "2012-11": 568, "2012-12": 640, "2013-01": 729, "2013-02": 640, "2013-03": 838, "2013-04": 1001, "2013-05": 1159, "2013-06": 1137, "2013-07": 1217, "2013-08": 1105, "2013-09": 981, "2013-10": 855, "2013-11": 569, "2013-12": 508, "2014-01": 521, "2014-02": 541, "2014-03": 782, "2014-04": 990, "2014-05": 1236, "2014-06": 1411, "2014-07": 1397, "2014-08": 1415, "2014-09": 1304, "2014-10": 1417, "2014-11": 856, "2014-12": 747, "2015-01": 728, "2015-02": 608, "2015-03": 1002, "2015-04": 1247, "2015-05": 1497, "2015-06": 1550, "2015-07": 1893, "2015-08": 1550, "2015-09": 1613, "2015-10": 1501, "2015-11": 1089, "2015-12": 994, "2016-01": 944, "2016-02": 1044, "2016-03": 1261, "2016-04": 1284, "2016-05": 1813, "2016-06": 1840, "2016-07": 1769, "2016-08": 1854, "2016-09": 1775, "2016-10": 1524, "2016-11": 1121, "2016-12": 1001, "2017-01": 1158, "2017-02": 1494, "2017-03": 1406, "2017-04": 1688, "2017-05": 1739, "2017-06": 1882, "2017-07": 2199, "2017-08": 2011, "2017-09": 1711, "2017-10": 1756, "2017-11": 1169, "2017-12": 939, "2018-01": 965, "2018-02": 1058, "2018-03": 1087, "2018-04": 1397, "2018-05": 1889, "2018-06": 1470}, "heatmap": {"2010": {"1": 528, "2": 425, "3": 831, "4": 912, "5": 1066, "6": 1161, "7": 1289, "8": 1321, "9": 1040, "10": 875, "11": 651, "12": 435}, "2011": {"1": 459, "2": 563, "3": 825, "4": 977, "5": 1126, "6": 1250, "7": 1041, "8": 1131, "9": 1084, "10": 835, "11": 595, "12": 568}, "2012": {"1": 669, "2": 589, "3": 791, "4": 798, "5": 1143, "6": 1076, "7": 1177, "8": 1269, "9": 1024, "10": 899, "11": 568, "12": 640}, "2013": {"1": 729, "2": 640, "3": 838, "4": 1001, "5": 1159, "6": 1137, "7": 1217, "8": 1105, "9": 981, "10": 855, "11": 569, "12": 508}, "2014": {"1": 521, "2": 541, "3": 782, "4": 990, "5": 1236, "6": 1411, "7": 1397, "8": 1415, "9": 1304, "10": 1417, "11": 856, "12": 747}, "2015": {"1": 728, "2": 608, "3": 1002, "4": 1247, "5": 1497, "6": 1550, "7": 1893, "8": 1550, "9": 1613, "10": 1501, "11": 1089, "12": 994}, "2016": {"1": 944, "2": 1044, "3": 1261, "4": 1284, "5": 1813, "6": 1840, "7": 1769, "8": 1854, "9": 1775, "10": 1524, "11": 1121, "12": 1001}, "2017": {"1": 1158, "2": 1494, "3": 1406, "4": 1688, "5": 1739, "6": 1882, "7": 2199, "8": 2011, "9": 1711, "10": 1756, "11": 1169, "12": 939}, "2018": {"1": 965, "2": 1058, "3": 1087, "4": 1397, "5": 1889, "6": 1470, "7": 0, "8": 0, "9": 0, "10": 0, "11": 0, "12": 0}}}, "BROOKLYN": {"total": 39487, "closed": 30025, "avgDays": 15.4, "medDays": 9.0, "topBorough": "Brooklyn", "topCount": 39487, "locations": {"3+ Family Apt. Building": 15666, "1-2 Family Dwelling": 8048, "Other": 5848, "3+ Family Mixed Use": 2610, "Commercial Building": 1839, "Vacant Lot": 1684, "Construction Site": 1095, "Other / Misc": 1039, "Vacant Building": 852, "1-2 Family Mixed Use": 806}, "monthly": {"2010-01": 167, "2010-02": 129, "2010-03": 279, "2010-04": 289, "2010-05": 370, "2010-06": 371, "2010-07": 389, "2010-08": 422, "2010-09": 365, "2010-10": 267, "2010-11": 211, "2010-12": 140, "2011-01": 162, "2011-02": 186, "2011-03": 298, "2011-04": 349, "2011-05": 433, "2011-06": 465, "2011-07": 364, "2011-08": 386, "2011-09": 362, "2011-10": 299, "2011-11": 192, "2011-12": 175, "2012-01": 225, "2012-02": 187, "2012-03": 268, "2012-04": 269, "2012-05": 381, "2012-06": 366, "2012-07": 425, "2012-08": 441, "2012-09": 349, "2012-10": 298, "2012-11": 181, "2012-12": 210, "2013-01": 240, "2013-02": 190, "2013-03": 256, "2013-04": 297, "2013-05": 334, "2013-06": 370, "2013-07": 381, "2013-08": 356, "2013-09": 300, "2013-10": 270, "2013-11": 165, "2013-12": 141, "2014-01": 147, "2014-02": 173, "2014-03": 193, "2014-04": 305, "2014-05": 386, "2014-06": 442, "2014-07": 504, "2014-08": 475, "2014-09": 427, "2014-10": 440, "2014-11": 247, "2014-12": 229, "2015-01": 226, "2015-02": 202, "2015-03": 321, "2015-04": 436, "2015-05": 542, "2015-06": 630, "2015-07": 609, "2015-08": 539, "2015-09": 539, "2015-10": 504, "2015-11": 369, "2015-12": 346, "2016-01": 292, "2016-02": 298, "2016-03": 399, "2016-04": 457, "2016-05": 678, "2016-06": 681, "2016-07": 628, "2016-08": 675, "2016-09": 591, "2016-10": 544, "2016-11": 401, "2016-12": 335, "2017-01": 383, "2017-02": 492, "2017-03": 490, "2017-04": 703, "2017-05": 718, "2017-06": 770, "2017-07": 853, "2017-08": 773, "2017-09": 641, "2017-10": 666, "2017-11": 446, "2017-12": 318, "2018-01": 359, "2018-02": 390, "2018-03": 412, "2018-04": 580, "2018-05": 719, "2018-06": 594}, "heatmap": {"2010": {"1": 167, "2": 129, "3": 279, "4": 289, "5": 370, "6": 371, "7": 389, "8": 422, "9": 365, "10": 267, "11": 211, "12": 140}, "2011": {"1": 162, "2": 186, "3": 298, "4": 349, "5": 433, "6": 465, "7": 364, "8": 386, "9": 362, "10": 299, "11": 192, "12": 175}, "2012": {"1": 225, "2": 187, "3": 268, "4": 269, "5": 381, "6": 366, "7": 425, "8": 441, "9": 349, "10": 298, "11": 181, "12": 210}, "2013": {"1": 240, "2": 190, "3": 256, "4": 297, "5": 334, "6": 370, "7": 381, "8": 356, "9": 300, "10": 270, "11": 165, "12": 141}, "2014": {"1": 147, "2": 173, "3": 193, "4": 305, "5": 386, "6": 442, "7": 504, "8": 475, "9": 427, "10": 440, "11": 247, "12": 229}, "2015": {"1": 226, "2": 202, "3": 321, "4": 436, "5": 542, "6": 630, "7": 609, "8": 539, "9": 539, "10": 504, "11": 369, "12": 346}, "2016": {"1": 292, "2": 298, "3": 399, "4": 457, "5": 678, "6": 681, "7": 628, "8": 675, "9": 591, "10": 544, "11": 401, "12": 335}, "2017": {"1": 383, "2": 492, "3": 490, "4": 703, "5": 718, "6": 770, "7": 853, "8": 773, "9": 641, "10": 666, "11": 446, "12": 318}, "2018": {"1": 359, "2": 390, "3": 412, "4": 580, "5": 719, "6": 594, "7": 0, "8": 0, "9": 0, "10": 0, "11": 0, "12": 0}}}, "MANHATTAN": {"total": 29837, "closed": 19671, "avgDays": 15.27, "medDays": 9.0, "topBorough": "Manhattan", "topCount": 29837, "locations": {"3+ Family Apt. Building": 14317, "Other": 5772, "3+ Family Mixed Use": 3361, "Commercial Building": 1701, "Other / Misc": 1570, "Construction Site": 1071, "1-2 Family Dwelling": 803, "Vacant Lot": 573, "Vacant Building": 425, "1-2 Family Mixed Use": 244}, "monthly": {"2010-01": 137, "2010-02": 120, "2010-03": 260, "2010-04": 242, "2010-05": 279, "2010-06": 300, "2010-07": 362, "2010-08": 356, "2010-09": 267, "2010-10": 244, "2010-11": 205, "2010-12": 95, "2011-01": 126, "2011-02": 140, "2011-03": 193, "2011-04": 258, "2011-05": 255, "2011-06": 271, "2011-07": 213, "2011-08": 258, "2011-09": 273, "2011-10": 172, "2011-11": 158, "2011-12": 144, "2012-01": 212, "2012-02": 162, "2012-03": 202, "2012-04": 216, "2012-05": 303, "2012-06": 272, "2012-07": 281, "2012-08": 312, "2012-09": 253, "2012-10": 264, "2012-11": 191, "2012-12": 189, "2013-01": 209, "2013-02": 193, "2013-03": 239, "2013-04": 281, "2013-05": 313, "2013-06": 332, "2013-07": 334, "2013-08": 273, "2013-09": 270, "2013-10": 242, "2013-11": 181, "2013-12": 151, "2014-01": 157, "2014-02": 145, "2014-03": 244, "2014-04": 288, "2014-05": 346, "2014-06": 386, "2014-07": 346, "2014-08": 332, "2014-09": 349, "2014-10": 456, "2014-11": 263, "2014-12": 229, "2015-01": 211, "2015-02": 153, "2015-03": 267, "2015-04": 344, "2015-05": 434, "2015-06": 333, "2015-07": 446, "2015-08": 398, "2015-09": 466, "2015-10": 451, "2015-11": 329, "2015-12": 291, "2016-01": 297, "2016-02": 344, "2016-03": 357, "2016-04": 380, "2016-05": 471, "2016-06": 462, "2016-07": 441, "2016-08": 422, "2016-09": 493, "2016-10": 376, "2016-11": 306, "2016-12": 261, "2017-01": 306, "2017-02": 361, "2017-03": 342, "2017-04": 363, "2017-05": 417, "2017-06": 376, "2017-07": 492, "2017-08": 481, "2017-09": 402, "2017-10": 462, "2017-11": 287, "2017-12": 218, "2018-01": 230, "2018-02": 253, "2018-03": 268, "2018-04": 343, "2018-05": 426, "2018-06": 333}, "heatmap": {"2010": {"1": 137, "2": 120, "3": 260, "4": 242, "5": 279, "6": 300, "7": 362, "8": 356, "9": 267, "10": 244, "11": 205, "12": 95}, "2011": {"1": 126, "2": 140, "3": 193, "4": 258, "5": 255, "6": 271, "7": 213, "8": 258, "9": 273, "10": 172, "11": 158, "12": 144}, "2012": {"1": 212, "2": 162, "3": 202, "4": 216, "5": 303, "6": 272, "7": 281, "8": 312, "9": 253, "10": 264, "11": 191, "12": 189}, "2013": {"1": 209, "2": 193, "3": 239, "4": 281, "5": 313, "6": 332, "7": 334, "8": 273, "9": 270, "10": 242, "11": 181, "12": 151}, "2014": {"1": 157, "2": 145, "3": 244, "4": 288, "5": 346, "6": 386, "7": 346, "8": 332, "9": 349, "10": 456, "11": 263, "12": 229}, "2015": {"1": 211, "2": 153, "3": 267, "4": 344, "5": 434, "6": 333, "7": 446, "8": 398, "9": 466, "10": 451, "11": 329, "12": 291}, "2016": {"1": 297, "2": 344, "3": 357, "4": 380, "5": 471, "6": 462, "7": 441, "8": 422, "9": 493, "10": 376, "11": 306, "12": 261}, "2017": {"1": 306, "2": 361, "3": 342, "4": 363, "5": 417, "6": 376, "7": 492, "8": 481, "9": 402, "10": 462, "11": 287, "12": 218}, "2018": {"1": 230, "2": 253, "3": 268, "4": 343, "5": 426, "6": 333, "7": 0, "8": 0, "9": 0, "10": 0, "11": 0, "12": 0}}}, "BRONX": {"total": 23109, "closed": 15620, "avgDays": 13.4, "medDays": 7.7, "topBorough": "Bronx", "topCount": 23109, "locations": {"3+ Family Apt. Building": 12724, "1-2 Family Dwelling": 3658, "Other": 2063, "3+ Family Mixed Use": 2023, "Commercial Building": 735, "Vacant Lot": 625, "Other / Misc": 591, "1-2 Family Mixed Use": 307, "Vacant Building": 274, "Construction Site": 109}, "monthly": {"2010-01": 118, "2010-02": 107, "2010-03": 160, "2010-04": 173, "2010-05": 180, "2010-06": 210, "2010-07": 227, "2010-08": 236, "2010-09": 188, "2010-10": 208, "2010-11": 127, "2010-12": 133, "2011-01": 107, "2011-02": 145, "2011-03": 183, "2011-04": 199, "2011-05": 203, "2011-06": 206, "2011-07": 235, "2011-08": 215, "2011-09": 207, "2011-10": 191, "2011-11": 119, "2011-12": 164, "2012-01": 130, "2012-02": 137, "2012-03": 167, "2012-04": 163, "2012-05": 250, "2012-06": 209, "2012-07": 219, "2012-08": 216, "2012-09": 195, "2012-10": 183, "2012-11": 116, "2012-12": 140, "2013-01": 172, "2013-02": 141, "2013-03": 183, "2013-04": 193, "2013-05": 195, "2013-06": 191, "2013-07": 215, "2013-08": 199, "2013-09": 195, "2013-10": 163, "2013-11": 120, "2013-12": 153, "2014-01": 145, "2014-02": 139, "2014-03": 189, "2014-04": 215, "2014-05": 264, "2014-06": 273, "2014-07": 252, "2014-08": 288, "2014-09": 279, "2014-10": 290, "2014-11": 234, "2014-12": 175, "2015-01": 191, "2015-02": 148, "2015-03": 209, "2015-04": 249, "2015-05": 267, "2015-06": 301, "2015-07": 452, "2015-08": 312, "2015-09": 325, "2015-10": 298, "2015-11": 229, "2015-12": 208, "2016-01": 209, "2016-02": 241, "2016-03": 290, "2016-04": 233, "2016-05": 329, "2016-06": 327, "2016-07": 337, "2016-08": 346, "2016-09": 357, "2016-10": 334, "2016-11": 242, "2016-12": 252, "2017-01": 254, "2017-02": 379, "2017-03": 328, "2017-04": 345, "2017-05": 303, "2017-06": 338, "2017-07": 356, "2017-08": 326, "2017-09": 324, "2017-10": 329, "2017-11": 233, "2017-12": 231, "2018-01": 221, "2018-02": 218, "2018-03": 199, "2018-04": 236, "2018-05": 346, "2018-06": 228}, "heatmap": {"2010": {"1": 118, "2": 107, "3": 160, "4": 173, "5": 180, "6": 210, "7": 227, "8": 236, "9": 188, "10": 208, "11": 127, "12": 133}, "2011": {"1": 107, "2": 145, "3": 183, "4": 199, "5": 203, "6": 206, "7": 235, "8": 215, "9": 207, "10": 191, "11": 119, "12": 164}, "2012": {"1": 130, "2": 137, "3": 167, "4": 163, "5": 250, "6": 209, "7": 219, "8": 216, "9": 195, "10": 183, "11": 116, "12": 140}, "2013": {"1": 172, "2": 141, "3": 183, "4": 193, "5": 195, "6": 191, "7": 215, "8": 199, "9": 195, "10": 163, "11": 120, "12": 153}, "2014": {"1": 145, "2": 139, "3": 189, "4": 215, "5": 264, "6": 273, "7": 252, "8": 288, "9": 279, "10": 290, "11": 234, "12": 175}, "2015": {"1": 191, "2": 148, "3": 209, "4": 249, "5": 267, "6": 301, "7": 452, "8": 312, "9": 325, "10": 298, "11": 229, "12": 208}, "2016": {"1": 209, "2": 241, "3": 290, "4": 233, "5": 329, "6": 327, "7": 337, "8": 346, "9": 357, "10": 334, "11": 242, "12": 252}, "2017": {"1": 254, "2": 379, "3": 328, "4": 345, "5": 303, "6": 338, "7": 356, "8": 326, "9": 324, "10": 329, "11": 233, "12": 231}, "2018": {"1": 221, "2": 218, "3": 199, "4": 236, "5": 346, "6": 228, "7": 0, "8": 0, "9": 0, "10": 0, "11": 0, "12": 0}}}, "QUEENS": {"total": 16645, "closed": 13376, "avgDays": 13.01, "medDays": 8.0, "topBorough": "Queens", "topCount": 16645, "locations": {"1-2 Family Dwelling": 6409, "3+ Family Apt. Building": 3631, "Other": 2405, "Commercial Building": 1183, "3+ Family Mixed Use": 740, "Vacant Lot": 611, "Other / Misc": 577, "1-2 Family Mixed Use": 492, "Vacant Building": 346, "Construction Site": 251}, "monthly": {"2010-01": 73, "2010-02": 61, "2010-03": 105, "2010-04": 159, "2010-05": 143, "2010-06": 197, "2010-07": 210, "2010-08": 216, "2010-09": 155, "2010-10": 115, "2010-11": 81, "2010-12": 54, "2011-01": 50, "2011-02": 71, "2011-03": 101, "2011-04": 124, "2011-05": 174, "2011-06": 218, "2011-07": 170, "2011-08": 206, "2011-09": 178, "2011-10": 137, "2011-11": 98, "2011-12": 73, "2012-01": 83, "2012-02": 73, "2012-03": 117, "2012-04": 116, "2012-05": 144, "2012-06": 170, "2012-07": 173, "2012-08": 208, "2012-09": 174, "2012-10": 114, "2012-11": 69, "2012-12": 81, "2013-01": 78, "2013-02": 81, "2013-03": 102, "2013-04": 156, "2013-05": 246, "2013-06": 175, "2013-07": 214, "2013-08": 204, "2013-09": 156, "2013-10": 120, "2013-11": 76, "2013-12": 52, "2014-01": 63, "2014-02": 67, "2014-03": 113, "2014-04": 128, "2014-05": 153, "2014-06": 222, "2014-07": 223, "2014-08": 229, "2014-09": 195, "2014-10": 170, "2014-11": 97, "2014-12": 88, "2015-01": 86, "2015-02": 86, "2015-03": 162, "2015-04": 162, "2015-05": 200, "2015-06": 210, "2015-07": 292, "2015-08": 228, "2015-09": 220, "2015-10": 198, "2015-11": 135, "2015-12": 124, "2016-01": 123, "2016-02": 142, "2016-03": 167, "2016-04": 162, "2016-05": 254, "2016-06": 268, "2016-07": 248, "2016-08": 307, "2016-09": 261, "2016-10": 211, "2016-11": 143, "2016-12": 124, "2017-01": 181, "2017-02": 225, "2017-03": 210, "2017-04": 228, "2017-05": 220, "2017-06": 271, "2017-07": 383, "2017-08": 331, "2017-09": 272, "2017-10": 234, "2017-11": 165, "2017-12": 142, "2018-01": 125, "2018-02": 161, "2018-03": 159, "2018-04": 185, "2018-05": 306, "2018-06": 235}, "heatmap": {"2010": {"1": 73, "2": 61, "3": 105, "4": 159, "5": 143, "6": 197, "7": 210, "8": 216, "9": 155, "10": 115, "11": 81, "12": 54}, "2011": {"1": 50, "2": 71, "3": 101, "4": 124, "5": 174, "6": 218, "7": 170, "8": 206, "9": 178, "10": 137, "11": 98, "12": 73}, "2012": {"1": 83, "2": 73, "3": 117, "4": 116, "5": 144, "6": 170, "7": 173, "8": 208, "9": 174, "10": 114, "11": 69, "12": 81}, "2013": {"1": 78, "2": 81, "3": 102, "4": 156, "5": 246, "6": 175, "7": 214, "8": 204, "9": 156, "10": 120, "11": 76, "12": 52}, "2014": {"1": 63, "2": 67, "3": 113, "4": 128, "5": 153, "6": 222, "7": 223, "8": 229, "9": 195, "10": 170, "11": 97, "12": 88}, "2015": {"1": 86, "2": 86, "3": 162, "4": 162, "5": 200, "6": 210, "7": 292, "8": 228, "9": 220, "10": 198, "11": 135, "12": 124}, "2016": {"1": 123, "2": 142, "3": 167, "4": 162, "5": 254, "6": 268, "7": 248, "8": 307, "9": 261, "10": 211, "11": 143, "12": 124}, "2017": {"1": 181, "2": 225, "3": 210, "4": 228, "5": 220, "6": 271, "7": 383, "8": 331, "9": 272, "10": 234, "11": 165, "12": 142}, "2018": {"1": 125, "2": 161, "3": 159, "4": 185, "5": 306, "6": 235, "7": 0, "8": 0, "9": 0, "10": 0, "11": 0, "12": 0}}}, "STATEN ISLAND": {"total": 5425, "closed": 4400, "avgDays": 19.88, "medDays": 12.0, "topBorough": "Staten Island", "topCount": 5425, "locations": {"1-2 Family Dwelling": 2975, "Other": 743, "Vacant Lot": 469, "3+ Family Apt. Building": 367, "Commercial Building": 282, "Vacant Building": 177, "Other / Misc": 135, "1-2 Family Mixed Use": 108, "Construction Site": 87, "3+ Family Mixed Use": 82}, "monthly": {"2010-01": 33, "2010-02": 8, "2010-03": 27, "2010-04": 49, "2010-05": 94, "2010-06": 83, "2010-07": 101, "2010-08": 91, "2010-09": 65, "2010-10": 41, "2010-11": 27, "2010-12": 13, "2011-01": 14, "2011-02": 21, "2011-03": 50, "2011-04": 47, "2011-05": 61, "2011-06": 90, "2011-07": 59, "2011-08": 66, "2011-09": 64, "2011-10": 36, "2011-11": 28, "2011-12": 12, "2012-01": 19, "2012-02": 30, "2012-03": 37, "2012-04": 34, "2012-05": 64, "2012-06": 59, "2012-07": 79, "2012-08": 92, "2012-09": 53, "2012-10": 40, "2012-11": 11, "2012-12": 20, "2013-01": 30, "2013-02": 35, "2013-03": 58, "2013-04": 74, "2013-05": 71, "2013-06": 69, "2013-07": 73, "2013-08": 73, "2013-09": 60, "2013-10": 60, "2013-11": 27, "2013-12": 11, "2014-01": 9, "2014-02": 17, "2014-03": 43, "2014-04": 54, "2014-05": 87, "2014-06": 88, "2014-07": 72, "2014-08": 91, "2014-09": 54, "2014-10": 61, "2014-11": 15, "2014-12": 26, "2015-01": 14, "2015-02": 19, "2015-03": 43, "2015-04": 56, "2015-05": 54, "2015-06": 76, "2015-07": 94, "2015-08": 73, "2015-09": 63, "2015-10": 50, "2015-11": 27, "2015-12": 25, "2016-01": 23, "2016-02": 19, "2016-03": 48, "2016-04": 52, "2016-05": 81, "2016-06": 102, "2016-07": 115, "2016-08": 104, "2016-09": 73, "2016-10": 59, "2016-11": 29, "2016-12": 29, "2017-01": 34, "2017-02": 37, "2017-03": 36, "2017-04": 49, "2017-05": 81, "2017-06": 127, "2017-07": 115, "2017-08": 100, "2017-09": 72, "2017-10": 65, "2017-11": 38, "2017-12": 30, "2018-01": 30, "2018-02": 36, "2018-03": 49, "2018-04": 50, "2018-05": 92, "2018-06": 80}, "heatmap": {"2010": {"1": 33, "2": 8, "3": 27, "4": 49, "5": 94, "6": 83, "7": 101, "8": 91, "9": 65, "10": 41, "11": 27, "12": 13}, "2011": {"1": 14, "2": 21, "3": 50, "4": 47, "5": 61, "6": 90, "7": 59, "8": 66, "9": 64, "10": 36, "11": 28, "12": 12}, "2012": {"1": 19, "2": 30, "3": 37, "4": 34, "5": 64, "6": 59, "7": 79, "8": 92, "9": 53, "10": 40, "11": 11, "12": 20}, "2013": {"1": 30, "2": 35, "3": 58, "4": 74, "5": 71, "6": 69, "7": 73, "8": 73, "9": 60, "10": 60, "11": 27, "12": 11}, "2014": {"1": 9, "2": 17, "3": 43, "4": 54, "5": 87, "6": 88, "7": 72, "8": 91, "9": 54, "10": 61, "11": 15, "12": 26}, "2015": {"1": 14, "2": 19, "3": 43, "4": 56, "5": 54, "6": 76, "7": 94, "8": 73, "9": 63, "10": 50, "11": 27, "12": 25}, "2016": {"1": 23, "2": 19, "3": 48, "4": 52, "5": 81, "6": 102, "7": 115, "8": 104, "9": 73, "10": 59, "11": 29, "12": 29}, "2017": {"1": 34, "2": 37, "3": 36, "4": 49, "5": 81, "6": 127, "7": 115, "8": 100, "9": 72, "10": 65, "11": 38, "12": 30}, "2018": {"1": 30, "2": 36, "3": 49, "4": 50, "5": 92, "6": 80, "7": 0, "8": 0, "9": 0, "10": 0, "11": 0, "12": 0}}}}, "boroughComparison": [{"name": "Brooklyn", "key": "BROOKLYN", "count": 39487}, {"name": "Manhattan", "key": "MANHATTAN", "count": 29837}, {"name": "Bronx", "key": "BRONX", "count": 23109}, {"name": "Queens", "key": "QUEENS", "count": 16645}, {"name": "Staten Island", "key": "STATEN ISLAND", "count": 5425}], "allMonths": ["2010-01", "2010-02", "2010-03", "2010-04", "2010-05", "2010-06", "2010-07", "2010-08", "2010-09", "2010-10", "2010-11", "2010-12", "2011-01", "2011-02", "2011-03", "2011-04", "2011-05", "2011-06", "2011-07", "2011-08", "2011-09", "2011-10", "2011-11", "2011-12", "2012-01", "2012-02", "2012-03", "2012-04", "2012-05", "2012-06", "2012-07", "2012-08", "2012-09", "2012-10", "2012-11", "2012-12", "2013-01", "2013-02", "2013-03", "2013-04", "2013-05", "2013-06", "2013-07", "2013-08", "2013-09", "2013-10", "2013-11", "2013-12", "2014-01", "2014-02", "2014-03", "2014-04", "2014-05", "2014-06", "2014-07", "2014-08", "2014-09", "2014-10", "2014-11", "2014-12", "2015-01", "2015-02", "2015-03", "2015-04", "2015-05", "2015-06", "2015-07", "2015-08", "2015-09", "2015-10", "2015-11", "2015-12", "2016-01", "2016-02", "2016-03", "2016-04", "2016-05", "2016-06", "2016-07", "2016-08", "2016-09", "2016-10", "2016-11", "2016-12", "2017-01", "2017-02", "2017-03", "2017-04", "2017-05", "2017-06", "2017-07", "2017-08", "2017-09", "2017-10", "2017-11", "2017-12", "2018-01", "2018-02", "2018-03", "2018-04", "2018-05", "2018-06"], "zips": [{"zip": "10451", "borough": "BRONX", "count": 902, "lat": 40.82376, "lon": -73.92135}, {"zip": "10452", "borough": "BRONX", "count": 1301, "lat": 40.83587, "lon": -73.92308}, {"zip": "10453", "borough": "BRONX", "count": 1418, "lat": 40.85192, "lon": -73.91057}, {"zip": "10454", "borough": "BRONX", "count": 618, "lat": 40.80738, "lon": -73.91956}, {"zip": "10455", "borough": "BRONX", "count": 903, "lat": 40.81563, "lon": -73.90666}, {"zip": "10456", "borough": "BRONX", "count": 1949, "lat": 40.83137, "lon": -73.90924}, {"zip": "10457", "borough": "BRONX", "count": 1843, "lat": 40.8475, "lon": -73.90022}, {"zip": "10458", "borough": "BRONX", "count": 1745, "lat": 40.85952, "lon": -73.8889}, {"zip": "10459", "borough": "BRONX", "count": 1166, "lat": 40.82567, "lon": -73.89585}, {"zip": "10460", "borough": "BRONX", "count": 1111, "lat": 40.84111, "lon": -73.88247}, {"zip": "10461", "borough": "BRONX", "count": 395, "lat": 40.84781, "lon": -73.8412}, {"zip": "10462", "borough": "BRONX", "count": 1135, "lat": 40.8523, "lon": -73.86484}, {"zip": "10463", "borough": "BRONX", "count": 891, "lat": 40.88195, "lon": -73.90358}, {"zip": "10464", "borough": "BRONX", "count": 53, "lat": 40.84943, "lon": -73.78773}, {"zip": "10465", "borough": "BRONX", "count": 377, "lat": 40.82753, "lon": -73.82048}, {"zip": "10466", "borough": "BRONX", "count": 637, "lat": 40.89046, "lon": -73.85059}, {"zip": "10467", "borough": "BRONX", "count": 2023, "lat": 40.87493, "lon": -73.86922}, {"zip": "10468", "borough": "BRONX", "count": 1412, "lat": 40.86614, "lon": -73.90105}, {"zip": "10469", "borough": "BRONX", "count": 770, "lat": 40.8713, "lon": -73.85152}, {"zip": "10470", "borough": "BRONX", "count": 219, "lat": 40.90118, "lon": -73.86198}, {"zip": "10471", "borough": "BRONX", "count": 174, "lat": 40.90232, "lon": -73.90161}, {"zip": "10472", "borough": "BRONX", "count": 1086, "lat": 40.82968, "lon": -73.87194}, {"zip": "10473", "borough": "BRONX", "count": 395, "lat": 40.81852, "lon": -73.85798}, {"zip": "10474", "borough": "BRONX", "count": 403, "lat": 40.81664, "lon": -73.88704}, {"zip": "10475", "borough": "BRONX", "count": 80, "lat": 40.8788, "lon": -73.82832}, {"zip": "11201", "borough": "BROOKLYN", "count": 744, "lat": 40.69196, "lon": -73.99067}, {"zip": "11203", "borough": "BROOKLYN", "count": 1185, "lat": 40.6537, "lon": -73.93449}, {"zip": "11204", "borough": "BROOKLYN", "count": 323, "lat": 40.61789, "lon": -73.98272}, {"zip": "11205", "borough": "BROOKLYN", "count": 1119, "lat": 40.69285, "lon": -73.95947}, {"zip": "11206", "borough": "BROOKLYN", "count": 1660, "lat": 40.69859, "lon": -73.94244}, {"zip": "11207", "borough": "BROOKLYN", "count": 1933, "lat": 40.67405, "lon": -73.89529}, {"zip": "11208", "borough": "BROOKLYN", "count": 1100, "lat": 40.67537, "lon": -73.87593}, {"zip": "11209", "borough": "BROOKLYN", "count": 281, "lat": 40.62492, "lon": -74.02883}, {"zip": "11210", "borough": "BROOKLYN", "count": 434, "lat": 40.63391, "lon": -73.94533}, {"zip": "11211", "borough": "BROOKLYN", "count": 1535, "lat": 40.71357, "lon": -73.95252}, {"zip": "11212", "borough": "BROOKLYN", "count": 1180, "lat": 40.66246, "lon": -73.91616}, {"zip": "11213", "borough": "BROOKLYN", "count": 1574, "lat": 40.67037, "lon": -73.93604}, {"zip": "11214", "borough": "BROOKLYN", "count": 566, "lat": 40.59985, "lon": -74.0013}, {"zip": "11215", "borough": "BROOKLYN", "count": 1584, "lat": 40.66918, "lon": -73.98403}, {"zip": "11216", "borough": "BROOKLYN", "count": 2816, "lat": 40.68008, "lon": -73.95167}, {"zip": "11217", "borough": "BROOKLYN", "count": 1593, "lat": 40.68123, "lon": -73.97684}, {"zip": "11218", "borough": "BROOKLYN", "count": 461, "lat": 40.64279, "lon": -73.97709}, {"zip": "11219", "borough": "BROOKLYN", "count": 456, "lat": 40.63157, "lon": -73.99644}, {"zip": "11220", "borough": "BROOKLYN", "count": 465, "lat": 40.64098, "lon": -74.01263}, {"zip": "11221", "borough": "BROOKLYN", "count": 3410, "lat": 40.69104, "lon": -73.92796}, {"zip": "11222", "borough": "BROOKLYN", "count": 1093, "lat": 40.72683, "lon": -73.95}, {"zip": "11223", "borough": "BROOKLYN", "count": 452, "lat": 40.60059, "lon": -73.97433}, {"zip": "11224", "borough": "BROOKLYN", "count": 311, "lat": 40.57694, "lon": -73.98498}, {"zip": "11225", "borough": "BROOKLYN", "count": 1213, "lat": 40.66486, "lon": -73.95477}, {"zip": "11226", "borough": "BROOKLYN", "count": 1568, "lat": 40.64833, "lon": -73.95674}, {"zip": "11228", "borough": "BROOKLYN", "count": 194, "lat": 40.61963, "lon": -74.01418}, {"zip": "11229", "borough": "BROOKLYN", "count": 303, "lat": 40.60119, "lon": -73.94741}, {"zip": "11230", "borough": "BROOKLYN", "count": 473, "lat": 40.62269, "lon": -73.9681}, {"zip": "11231", "borough": "BROOKLYN", "count": 556, "lat": 40.68155, "lon": -73.99779}, {"zip": "11232", "borough": "BROOKLYN", "count": 207, "lat": 40.65909, "lon": -74.0009}, {"zip": "11233", "borough": "BROOKLYN", "count": 2154, "lat": 40.67869, "lon": -73.91892}, {"zip": "11234", "borough": "BROOKLYN", "count": 513, "lat": 40.62296, "lon": -73.92238}, {"zip": "11235", "borough": "BROOKLYN", "count": 691, "lat": 40.58147, "lon": -73.95951}, {"zip": "11236", "borough": "BROOKLYN", "count": 640, "lat": 40.64192, "lon": -73.9056}, {"zip": "11237", "borough": "BROOKLYN", "count": 1507, "lat": 40.70105, "lon": -73.91801}, {"zip": "11238", "borough": "BROOKLYN", "count": 2568, "lat": 40.68043, "lon": -73.96357}, {"zip": "11239", "borough": "BROOKLYN", "count": 9, "lat": 40.64886, "lon": -73.87809}, {"zip": "11249", "borough": "BROOKLYN", "count": 375, "lat": 40.71379, "lon": -73.96333}, {"zip": "00083", "borough": "MANHATTAN", "count": 23, "lat": 40.78286, "lon": -73.96643}, {"zip": "10001", "borough": "MANHATTAN", "count": 455, "lat": 40.74937, "lon": -73.99569}, {"zip": "10002", "borough": "MANHATTAN", "count": 1470, "lat": 40.71629, "lon": -73.98799}, {"zip": "10003", "borough": "MANHATTAN", "count": 706, "lat": 40.72881, "lon": -73.98827}, {"zip": "10004", "borough": "MANHATTAN", "count": 43, "lat": 40.70397, "lon": -74.01156}, {"zip": "10005", "borough": "MANHATTAN", "count": 25, "lat": 40.70568, "lon": -74.00818}, {"zip": "10006", "borough": "MANHATTAN", "count": 108, "lat": 40.70776, "lon": -74.01319}, {"zip": "10007", "borough": "MANHATTAN", "count": 277, "lat": 40.7146, "lon": -74.00689}, {"zip": "10009", "borough": "MANHATTAN", "count": 1259, "lat": 40.72492, "lon": -73.98018}, {"zip": "10010", "borough": "MANHATTAN", "count": 370, "lat": 40.73974, "lon": -73.98372}, {"zip": "10011", "borough": "MANHATTAN", "count": 667, "lat": 40.74259, "lon": -73.99913}, {"zip": "10012", "borough": "MANHATTAN", "count": 581, "lat": 40.72521, "lon": -73.99891}, {"zip": "10013", "borough": "MANHATTAN", "count": 719, "lat": 40.71948, "lon": -74.00395}, {"zip": "10014", "borough": "MANHATTAN", "count": 650, "lat": 40.7335, "lon": -74.0041}, {"zip": "10016", "borough": "MANHATTAN", "count": 453, "lat": 40.74449, "lon": -73.97954}, {"zip": "10017", "borough": "MANHATTAN", "count": 86, "lat": 40.75183, "lon": -73.97174}, {"zip": "10018", "borough": "MANHATTAN", "count": 150, "lat": 40.75529, "lon": -73.9938}, {"zip": "10019", "borough": "MANHATTAN", "count": 478, "lat": 40.76428, "lon": -73.9874}, {"zip": "10021", "borough": "MANHATTAN", "count": 380, "lat": 40.76938, "lon": -73.95723}, {"zip": "10022", "borough": "MANHATTAN", "count": 389, "lat": 40.75851, "lon": -73.96607}, {"zip": "10023", "borough": "MANHATTAN", "count": 843, "lat": 40.77774, "lon": -73.98066}, {"zip": "10024", "borough": "MANHATTAN", "count": 1399, "lat": 40.78716, "lon": -73.97667}, {"zip": "10025", "borough": "MANHATTAN", "count": 2625, "lat": 40.79874, "lon": -73.96709}, {"zip": "10026", "borough": "MANHATTAN", "count": 1351, "lat": 40.80315, "lon": -73.95362}, {"zip": "10027", "borough": "MANHATTAN", "count": 1531, "lat": 40.81041, "lon": -73.95117}, {"zip": "10028", "borough": "MANHATTAN", "count": 701, "lat": 40.77565, "lon": -73.95216}, {"zip": "10029", "borough": "MANHATTAN", "count": 1220, "lat": 40.79316, "lon": -73.9453}, {"zip": "10030", "borough": "MANHATTAN", "count": 845, "lat": 40.81788, "lon": -73.94308}, {"zip": "10031", "borough": "MANHATTAN", "count": 1616, "lat": 40.82679, "lon": -73.94774}, {"zip": "10032", "borough": "MANHATTAN", "count": 1143, "lat": 40.83671, "lon": -73.94143}, {"zip": "10033", "borough": "MANHATTAN", "count": 1058, "lat": 40.84962, "lon": -73.93672}, {"zip": "10034", "borough": "MANHATTAN", "count": 831, "lat": 40.86554, "lon": -73.92096}, {"zip": "10035", "borough": "MANHATTAN", "count": 830, "lat": 40.80098, "lon": -73.93929}, {"zip": "10036", "borough": "MANHATTAN", "count": 562, "lat": 40.76169, "lon": -73.99184}, {"zip": "10037", "borough": "MANHATTAN", "count": 274, "lat": 40.813, "lon": -73.93766}, {"zip": "10038", "borough": "MANHATTAN", "count": 372, "lat": 40.70947, "lon": -74.00245}, {"zip": "10039", "borough": "MANHATTAN", "count": 347, "lat": 40.82425, "lon": -73.93891}, {"zip": "10040", "borough": "MANHATTAN", "count": 687, "lat": 40.85718, "lon": -73.92924}, {"zip": "10044", "borough": "MANHATTAN", "count": 10, "lat": 40.76389, "lon": -73.94792}, {"zip": "10065", "borough": "MANHATTAN", "count": 276, "lat": 40.7643, "lon": -73.96383}, {"zip": "10069", "borough": "MANHATTAN", "count": 30, "lat": 40.77738, "lon": -73.98871}, {"zip": "10075", "borough": "MANHATTAN", "count": 256, "lat": 40.77174, "lon": -73.95306}, {"zip": "10128", "borough": "MANHATTAN", "count": 1313, "lat": 40.7808, "lon": -73.94884}, {"zip": "10162", "borough": "MANHATTAN", "count": 10, "lat": 40.76997, "lon": -73.95119}, {"zip": "10280", "borough": "MANHATTAN", "count": 21, "lat": 40.70829, "lon": -74.01649}, {"zip": "10282", "borough": "MANHATTAN", "count": 14, "lat": 40.71717, "lon": -74.01488}, {"zip": "10463", "borough": "MANHATTAN", "count": 16, "lat": 40.87581, "lon": -73.91029}, {"zip": "11001", "borough": "QUEENS", "count": 48, "lat": 40.73466, "lon": -73.7106}, {"zip": "11004", "borough": "QUEENS", "count": 26, "lat": 40.74488, "lon": -73.70989}, {"zip": "11040", "borough": "QUEENS", "count": 8, "lat": 40.74891, "lon": -73.70234}, {"zip": "11101", "borough": "QUEENS", "count": 637, "lat": 40.74802, "lon": -73.93999}, {"zip": "11102", "borough": "QUEENS", "count": 172, "lat": 40.77186, "lon": -73.92361}, {"zip": "11103", "borough": "QUEENS", "count": 465, "lat": 40.76243, "lon": -73.9134}, {"zip": "11104", "borough": "QUEENS", "count": 213, "lat": 40.74478, "lon": -73.92374}, {"zip": "11105", "borough": "QUEENS", "count": 205, "lat": 40.77502, "lon": -73.90983}, {"zip": "11106", "borough": "QUEENS", "count": 310, "lat": 40.7615, "lon": -73.93246}, {"zip": "11237", "borough": "QUEENS", "count": 7, "lat": 40.70236, "lon": -73.91255}, {"zip": "11354", "borough": "QUEENS", "count": 184, "lat": 40.76446, "lon": -73.82934}, {"zip": "11355", "borough": "QUEENS", "count": 259, "lat": 40.75331, "lon": -73.823}, {"zip": "11356", "borough": "QUEENS", "count": 89, "lat": 40.78525, "lon": -73.84468}, {"zip": "11357", "borough": "QUEENS", "count": 303, "lat": 40.78292, "lon": -73.81182}, {"zip": "11358", "borough": "QUEENS", "count": 126, "lat": 40.76106, "lon": -73.79445}, {"zip": "11360", "borough": "QUEENS", "count": 38, "lat": 40.78373, "lon": -73.78751}, {"zip": "11361", "borough": "QUEENS", "count": 189, "lat": 40.75968, "lon": -73.77074}, {"zip": "11362", "borough": "QUEENS", "count": 43, "lat": 40.7601, "lon": -73.73792}, {"zip": "11363", "borough": "QUEENS", "count": 22, "lat": 40.77152, "lon": -73.74725}, {"zip": "11364", "borough": "QUEENS", "count": 67, "lat": 40.74929, "lon": -73.76119}, {"zip": "11365", "borough": "QUEENS", "count": 92, "lat": 40.73773, "lon": -73.8015}, {"zip": "11366", "borough": "QUEENS", "count": 47, "lat": 40.72645, "lon": -73.7962}, {"zip": "11367", "borough": "QUEENS", "count": 134, "lat": 40.72676, "lon": -73.81898}, {"zip": "11368", "borough": "QUEENS", "count": 580, "lat": 40.7474, "lon": -73.8612}, {"zip": "11369", "borough": "QUEENS", "count": 179, "lat": 40.7627, "lon": -73.87077}, {"zip": "11370", "borough": "QUEENS", "count": 206, "lat": 40.76375, "lon": -73.88694}, {"zip": "11372", "borough": "QUEENS", "count": 505, "lat": 40.75111, "lon": -73.89042}, {"zip": "11373", "borough": "QUEENS", "count": 579, "lat": 40.74084, "lon": -73.8789}, {"zip": "11374", "borough": "QUEENS", "count": 325, "lat": 40.72991, "lon": -73.85973}, {"zip": "11375", "borough": "QUEENS", "count": 269, "lat": 40.72382, "lon": -73.84902}, {"zip": "11377", "borough": "QUEENS", "count": 933, "lat": 40.74334, "lon": -73.90263}, {"zip": "11378", "borough": "QUEENS", "count": 464, "lat": 40.72419, "lon": -73.90221}, {"zip": "11379", "borough": "QUEENS", "count": 414, "lat": 40.71794, "lon": -73.87918}, {"zip": "11385", "borough": "QUEENS", "count": 1768, "lat": 40.70354, "lon": -73.9052}, {"zip": "11411", "borough": "QUEENS", "count": 114, "lat": 40.69514, "lon": -73.73755}, {"zip": "11412", "borough": "QUEENS", "count": 530, "lat": 40.69724, "lon": -73.75998}, {"zip": "11413", "borough": "QUEENS", "count": 277, "lat": 40.67562, "lon": -73.75145}, {"zip": "11414", "borough": "QUEENS", "count": 180, "lat": 40.6618, "lon": -73.84526}, {"zip": "11415", "borough": "QUEENS", "count": 69, "lat": 40.70767, "lon": -73.82885}, {"zip": "11416", "borough": "QUEENS", "count": 219, "lat": 40.68513, "lon": -73.84837}, {"zip": "11417", "borough": "QUEENS", "count": 326, "lat": 40.67601, "lon": -73.84085}, {"zip": "11418", "borough": "QUEENS", "count": 298, "lat": 40.69896, "lon": -73.8312}, {"zip": "11419", "borough": "QUEENS", "count": 354, "lat": 40.68824, "lon": -73.82474}, {"zip": "11420", "borough": "QUEENS", "count": 348, "lat": 40.6771, "lon": -73.81379}, {"zip": "11421", "borough": "QUEENS", "count": 209, "lat": 40.69163, "lon": -73.85535}, {"zip": "11422", "borough": "QUEENS", "count": 121, "lat": 40.66469, "lon": -73.73634}, {"zip": "11423", "borough": "QUEENS", "count": 187, "lat": 40.71229, "lon": -73.77048}, {"zip": "11426", "borough": "QUEENS", "count": 109, "lat": 40.73598, "lon": -73.72183}, {"zip": "11427", "borough": "QUEENS", "count": 76, "lat": 40.72863, "lon": -73.74732}, {"zip": "11428", "borough": "QUEENS", "count": 71, "lat": 40.71856, "lon": -73.74532}, {"zip": "11429", "borough": "QUEENS", "count": 224, "lat": 40.70846, "lon": -73.74102}, {"zip": "11430", "borough": "QUEENS", "count": 12, "lat": 40.64824, "lon": -73.78824}, {"zip": "11432", "borough": "QUEENS", "count": 485, "lat": 40.70915, "lon": -73.79629}, {"zip": "11433", "borough": "QUEENS", "count": 654, "lat": 40.69713, "lon": -73.78891}, {"zip": "11434", "borough": "QUEENS", "count": 501, "lat": 40.68202, "lon": -73.77945}, {"zip": "11435", "borough": "QUEENS", "count": 549, "lat": 40.6979, "lon": -73.80806}, {"zip": "11436", "borough": "QUEENS", "count": 256, "lat": 40.67532, "lon": -73.79684}, {"zip": "11691", "borough": "QUEENS", "count": 249, "lat": 40.59952, "lon": -73.75781}, {"zip": "11692", "borough": "QUEENS", "count": 84, "lat": 40.59388, "lon": -73.79507}, {"zip": "11693", "borough": "QUEENS", "count": 69, "lat": 40.58813, "lon": -73.81623}, {"zip": "11694", "borough": "QUEENS", "count": 78, "lat": 40.57919, "lon": -73.83922}, {"zip": "10301", "borough": "STATEN ISLAND", "count": 433, "lat": 40.63709, "lon": -74.0882}, {"zip": "10302", "borough": "STATEN ISLAND", "count": 331, "lat": 40.63063, "lon": -74.13581}, {"zip": "10303", "borough": "STATEN ISLAND", "count": 397, "lat": 40.63009, "lon": -74.15679}, {"zip": "10304", "borough": "STATEN ISLAND", "count": 484, "lat": 40.61821, "lon": -74.08441}, {"zip": "10305", "borough": "STATEN ISLAND", "count": 458, "lat": 40.59656, "lon": -74.07338}, {"zip": "10306", "borough": "STATEN ISLAND", "count": 750, "lat": 40.56657, "lon": -74.11182}, {"zip": "10307", "borough": "STATEN ISLAND", "count": 134, "lat": 40.51017, "lon": -74.24114}, {"zip": "10308", "borough": "STATEN ISLAND", "count": 298, "lat": 40.55434, "lon": -74.15034}, {"zip": "10309", "borough": "STATEN ISLAND", "count": 284, "lat": 40.53499, "lon": -74.21081}, {"zip": "10310", "borough": "STATEN ISLAND", "count": 393, "lat": 40.6311, "lon": -74.1219}, {"zip": "10312", "borough": "STATEN ISLAND", "count": 602, "lat": 40.55053, "lon": -74.18074}, {"zip": "10314", "borough": "STATEN ISLAND", "count": 831, "lat": 40.60889, "lon": -74.14517}], "pins": [{"id": 29030249, "borough": "BROOKLYN", "zip": "11233", "address": "1578 Eastern Parkway", "date": "2014-10-07", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.67106, "lon": -73.91611}, {"id": 24344419, "borough": "BROOKLYN", "zip": "11233", "address": "423 Marion Street", "date": "2012-11-05", "status": "Closed", "loc": "3+ Family Mixed Use Building", "lat": 40.68163, "lon": -73.91234}, {"id": 24097423, "borough": "BROOKLYN", "zip": "11237", "address": "Menahan Street", "date": "2012-09-26", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.70178, "lon": -73.9135}, {"id": 27861535, "borough": "BROOKLYN", "zip": "11221", "address": "27 Cornelia Street", "date": "2014-04-16", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.68806, "lon": -73.91762}, {"id": 35827736, "borough": "BROOKLYN", "zip": "11222", "address": "101 Norman Avenue", "date": "2017-03-30", "status": "Assigned", "loc": "3+ Family Apt. Building", "lat": 40.72563, "lon": -73.95118}, {"id": 32594594, "borough": "BROOKLYN", "zip": "11225", "address": "464 Eastern Parkway", "date": "2016-02-03", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.66998, "lon": -73.95289}, {"id": 28887733, "borough": "BROOKLYN", "zip": "11207", "address": "678 Glenmore Avenue", "date": "2014-09-15", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.67479, "lon": -73.88517}, {"id": 24567530, "borough": "BROOKLYN", "zip": "11201", "address": "66 Livingston Street", "date": "2012-12-11", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.69175, "lon": -73.99203}, {"id": 38859171, "borough": "BROOKLYN", "zip": "11203", "address": "835 Clarkson Avenue", "date": "2018-04-04", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.65664, "lon": -73.93056}, {"id": 20528985, "borough": "BROOKLYN", "zip": "11212", "address": "120 Blake Avenue", "date": "2011-05-29", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.66476, "lon": -73.91545}, {"id": 31426544, "borough": "BROOKLYN", "zip": "11215", "address": "566 7 Avenue", "date": "2015-08-30", "status": "Pending", "loc": "Vacant Building", "lat": 40.65949, "lon": -73.9882}, {"id": 29142624, "borough": "BROOKLYN", "zip": "11222", "address": "82 North Henry Street", "date": "2014-10-24", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.72229, "lon": -73.94271}, {"id": 37231432, "borough": "BROOKLYN", "zip": "11231", "address": "375 Court St", "date": "2017-09-20", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.6811, "lon": -73.99548}, {"id": 23213044, "borough": "BROOKLYN", "zip": "11222", "address": "North Henry Street", "date": "2012-05-11", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.72252, "lon": -73.94304}, {"id": 35897048, "borough": "BROOKLYN", "zip": "11213", "address": "1574 Union Street", "date": "2017-04-08", "status": "Assigned", "loc": "3+ Family Mixed Use Building", "lat": 40.66816, "lon": -73.93733}, {"id": 36060259, "borough": "BROOKLYN", "zip": "11209", "address": "Shore Road", "date": "2017-04-29", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.62079, "lon": -74.04047}, {"id": 30596636, "borough": "BROOKLYN", "zip": "11235", "address": "1669 Sheepshead Bay Road", "date": "2015-05-11", "status": "Closed", "loc": "Commercial Building", "lat": 40.5864, "lon": -73.95224}, {"id": 20767671, "borough": "BROOKLYN", "zip": "11221", "address": "888 Lafayette Avenue", "date": "2011-07-05", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.69147, "lon": -73.93744}, {"id": 32414769, "borough": "BROOKLYN", "zip": "11213", "address": "1225 Eastern Parkway", "date": "2016-01-14", "status": "Assigned", "loc": "3+ Family Apt. Building", "lat": 40.66861, "lon": -73.92755}, {"id": 36388005, "borough": "BROOKLYN", "zip": "11206", "address": "8 Cook Street", "date": "2017-06-08", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.70222, "lon": -73.94363}, {"id": 21426364, "borough": "BROOKLYN", "zip": "11221", "address": "735 Gates Avenue", "date": "2011-09-13", "status": "Closed", "loc": "3+ Family Mixed Use Building", "lat": 40.68776, "lon": -73.93723}, {"id": 38899133, "borough": "BROOKLYN", "zip": "11225", "address": "410 Eastern Parkway", "date": "2018-04-09", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.67009, "lon": -73.95477}, {"id": 16867626, "borough": "BROOKLYN", "zip": "11216", "address": "224 Lexington Avenue", "date": "2010-06-15", "status": "Pending", "loc": "1-2 Family Dwelling", "lat": 40.68746, "lon": -73.95277}, {"id": 36993026, "borough": "BROOKLYN", "zip": "11233", "address": "108 Marion Street", "date": "2017-08-20", "status": "Closed", "loc": "3+ Family Mixed Use Building", "lat": 40.67996, "lon": -73.92672}, {"id": 21700103, "borough": "BROOKLYN", "zip": "11208", "address": "720 Belmont Avenue", "date": "2011-10-20", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.67245, "lon": -73.8832}, {"id": 25401637, "borough": "BROOKLYN", "zip": "11231", "address": "78 Commerce Street", "date": "2013-04-21", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.68077, "lon": -74.00811}, {"id": 29924733, "borough": "BROOKLYN", "zip": "11222", "address": "80 Meserole Avenue", "date": "2015-02-12", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.72645, "lon": -73.95391}, {"id": 30177445, "borough": "BROOKLYN", "zip": "11238", "address": "352 Lafayette Avenue", "date": "2015-03-14", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.68871, "lon": -73.96139}, {"id": 32968756, "borough": "BROOKLYN", "zip": "11216", "address": "183 Monroe Street", "date": "2016-03-23", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.68535, "lon": -73.95168}, {"id": 32396300, "borough": "BROOKLYN", "zip": "11238", "address": "391 Classon Avenue", "date": "2016-01-12", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.68765, "lon": -73.95975}, {"id": 33577938, "borough": "BROOKLYN", "zip": "11221", "address": "1085 Dekalb Avenue", "date": "2016-06-12", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.69377, "lon": -73.93215}, {"id": 21388553, "borough": "BROOKLYN", "zip": "11221", "address": "949 Greene Avenue", "date": "2011-09-08", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.69093, "lon": -73.92929}, {"id": 22261176, "borough": "BROOKLYN", "zip": "11211", "address": "286 South 2 Street", "date": "2011-12-05", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.71123, "lon": -73.95653}, {"id": 33941117, "borough": "BROOKLYN", "zip": "11208", "address": "522 Jamaica Avenue", "date": "2016-07-27", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.68445, "lon": -73.88413}, {"id": 39339922, "borough": "BROOKLYN", "zip": "11231", "address": "520 Henry Street", "date": "2018-05-31", "status": "Pending", "loc": "Commercial Building", "lat": 40.68341, "lon": -73.99997}, {"id": 27725928, "borough": "BROOKLYN", "zip": "11229", "address": "1903 Avenue U", "date": "2014-03-26", "status": "Closed", "loc": "Commercial Building", "lat": 40.59928, "lon": -73.95241}, {"id": 33621437, "borough": "BROOKLYN", "zip": "11211", "address": "Ainslie Street", "date": "2016-06-17", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.71316, "lon": -73.94331}, {"id": 34736841, "borough": "BROOKLYN", "zip": "11211", "address": "510 Driggs Avenue", "date": "2016-11-08", "status": "Assigned", "loc": "Vacant Lot", "lat": 40.71799, "lon": -73.95542}, {"id": 32981705, "borough": "BROOKLYN", "zip": "11213", "address": "1796 Atlantic Avenue", "date": "2016-03-24", "status": "Closed", "loc": "Parking Lot/Garage", "lat": 40.67742, "lon": -73.93058}, {"id": 28298447, "borough": "BROOKLYN", "zip": "11221", "address": "657 Knickerbocker Avenue", "date": "2014-06-19", "status": "Assigned", "loc": "3+ Family Apt. Building", "lat": 40.69524, "lon": -73.91207}, {"id": 33875364, "borough": "MANHATTAN", "zip": "10023", "address": "2098 Broadway", "date": "2016-07-19", "status": "Pending", "loc": "Vacant Lot", "lat": 40.77918, "lon": -73.98149}, {"id": 39332560, "borough": "MANHATTAN", "zip": "10028", "address": "425 East   81 Street", "date": "2018-05-31", "status": "Pending", "loc": "Other (Explain Below)", "lat": 40.77326, "lon": -73.95077}, {"id": 28164073, "borough": "MANHATTAN", "zip": "10001", "address": "329 West 35 Street", "date": "2014-06-01", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.75328, "lon": -73.99397}, {"id": 23357048, "borough": "MANHATTAN", "zip": "10032", "address": "1895 Amsterdam Avenue", "date": "2012-06-05", "status": "Closed", "loc": "3+ Family Mixed Use Building", "lat": 40.8307, "lon": -73.9436}, {"id": 36230585, "borough": "MANHATTAN", "zip": "10026", "address": "361 West  116 Street", "date": "2017-05-19", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.80521, "lon": -73.95722}, {"id": 35403726, "borough": "MANHATTAN", "zip": "10128", "address": "360 East   88 Street", "date": "2017-02-02", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.7786, "lon": -73.94943}, {"id": 25650154, "borough": "MANHATTAN", "zip": "10029", "address": "307 East 109 Street", "date": "2013-06-01", "status": "Closed", "loc": "3+ Family Mixed Use Building", "lat": 40.79236, "lon": -73.94057}, {"id": 32319832, "borough": "MANHATTAN", "zip": "10028", "address": "Lexington Avenue", "date": "2016-01-02", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.7795, "lon": -73.95557}, {"id": 36217441, "borough": "MANHATTAN", "zip": "10031", "address": "476 West 141St Street", "date": "2017-05-18", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.82252, "lon": -73.94929}, {"id": 24467395, "borough": "MANHATTAN", "zip": "10026", "address": "32 West 111 Street", "date": "2012-11-24", "status": "Closed", "loc": "3+ Family Mixed Use Building", "lat": 40.79796, "lon": -73.94995}, {"id": 27440280, "borough": "MANHATTAN", "zip": "10075", "address": "169 East 80 Street", "date": "2014-02-14", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.77533, "lon": -73.95763}, {"id": 36774153, "borough": "MANHATTAN", "zip": "10011", "address": "559 West 22Nd Street", "date": "2017-07-24", "status": "Closed", "loc": "Construction Site", "lat": 40.74815, "lon": -74.00708}, {"id": 39401459, "borough": "MANHATTAN", "zip": "10003", "address": "328 2Nd Ave", "date": "2018-06-07", "status": "Assigned", "loc": "Other (Explain Below)", "lat": 40.73562, "lon": -73.98206}, {"id": 37903023, "borough": "MANHATTAN", "zip": "10036", "address": "448 West   46 Street", "date": "2017-12-11", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.76182, "lon": -73.99277}, {"id": 22484637, "borough": "MANHATTAN", "zip": "10023", "address": "114 West 76 Street", "date": "2012-01-09", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.78029, "lon": -73.97762}, {"id": 33664940, "borough": "MANHATTAN", "zip": "10075", "address": "253 East   77 Street", "date": "2016-06-22", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.77248, "lon": -73.95708}, {"id": 23205795, "borough": "MANHATTAN", "zip": "10025", "address": "229 West 109 Street", "date": "2012-05-10", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.80278, "lon": -73.96526}, {"id": 33066596, "borough": "MANHATTAN", "zip": "10128", "address": "302 East   95 Street", "date": "2016-04-05", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.7834, "lon": -73.9472}, {"id": 35612289, "borough": "MANHATTAN", "zip": "10025", "address": "256 West   93 Street", "date": "2017-03-02", "status": "Pending", "loc": "1-2 Family Dwelling", "lat": 40.79299, "lon": -73.97383}, {"id": 38981222, "borough": "MANHATTAN", "zip": "10027", "address": "410 West  128 Street", "date": "2018-04-19", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.8131, "lon": -73.95217}, {"id": 28908043, "borough": "MANHATTAN", "zip": "10030", "address": "106 West 143 Street", "date": "2014-09-18", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.81933, "lon": -73.93766}, {"id": 30573405, "borough": "MANHATTAN", "zip": "10028", "address": "516 East   81 Street", "date": "2015-05-08", "status": "Closed", "loc": "3+ Family Mixed Use Building", "lat": 40.77244, "lon": -73.94886}, {"id": 37188727, "borough": "MANHATTAN", "zip": "10011", "address": "260 West   15 Street", "date": "2017-09-14", "status": "Pending", "loc": "1-2 Family Dwelling", "lat": 40.73993, "lon": -74.00083}, {"id": 32747613, "borough": "MANHATTAN", "zip": "10002", "address": "100 Norfolk Street", "date": "2016-02-22", "status": "Closed", "loc": "Construction Site", "lat": 40.71878, "lon": -73.98715}, {"id": 32447854, "borough": "MANHATTAN", "zip": "10013", "address": "26 Vandam Street", "date": "2016-01-19", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.72613, "lon": -74.00489}, {"id": 36134437, "borough": "MANHATTAN", "zip": "10034", "address": "543 West 211 Street", "date": "2017-05-08", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.86775, "lon": -73.9188}, {"id": 27574515, "borough": "MANHATTAN", "zip": "10031", "address": "506 West 151 Street", "date": "2014-03-04", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.82924, "lon": -73.94537}, {"id": 36426634, "borough": "MANHATTAN", "zip": "10025", "address": "2700-2718 Broadway", "date": "2017-06-12", "status": "Assigned", "loc": "Other (Explain Below)", "lat": 40.79935, "lon": -73.9683}, {"id": 28143037, "borough": "MANHATTAN", "zip": "10010", "address": "111 East 26 Street", "date": "2014-05-30", "status": "Pending", "loc": "3+ Family Mixed Use Building", "lat": 40.74183, "lon": -73.98433}, {"id": 25067383, "borough": "MANHATTAN", "zip": "10031", "address": "405 West 149 Street", "date": "2013-02-25", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.82679, "lon": -73.94338}, {"id": 36870778, "borough": "MANHATTAN", "zip": "10002", "address": "158 Rivington Street", "date": "2017-08-04", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.71918, "lon": -73.98536}, {"id": 33895597, "borough": "MANHATTAN", "zip": "10035", "address": "30 East 126Th Street", "date": "2016-07-21", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.8064, "lon": -73.94075}, {"id": 18293742, "borough": "MANHATTAN", "zip": "10026", "address": "West 115 Street", "date": "2010-07-19", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.80315, "lon": -73.95448}, {"id": 38739799, "borough": "MANHATTAN", "zip": "10024", "address": "70 West   91 Street", "date": "2018-03-20", "status": "Pending", "loc": "3+ Family Mixed Use Building", "lat": 40.78942, "lon": -73.96928}, {"id": 25612220, "borough": "MANHATTAN", "zip": "10026", "address": "102 West 114 Street", "date": "2013-05-27", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.80091, "lon": -73.95111}, {"id": 39154538, "borough": "MANHATTAN", "zip": "10024", "address": "5 West   91 Street", "date": "2018-05-10", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.78858, "lon": -73.96724}, {"id": 18829889, "borough": "MANHATTAN", "zip": "10026", "address": "West 116 Street", "date": "2010-10-05", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.80384, "lon": -73.954}, {"id": 31034115, "borough": "MANHATTAN", "zip": "10014", "address": "434 Hudson Street", "date": "2015-07-08", "status": "Closed", "loc": "1-2 Family Mixed Use Building", "lat": 40.73079, "lon": -74.00675}, {"id": 25301558, "borough": "MANHATTAN", "zip": "10016", "address": "114 East 31 Street", "date": "2013-04-05", "status": "Pending", "loc": "3+ Family Mixed Use Building", "lat": 40.74485, "lon": -73.98196}, {"id": 23868148, "borough": "MANHATTAN", "zip": "10025", "address": "230 West 107 Street", "date": "2012-08-24", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.80149, "lon": -73.96612}, {"id": 30224747, "borough": "BRONX", "zip": "10459", "address": "1327 Southern Boulevard", "date": "2015-03-20", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.83098, "lon": -73.89157}, {"id": 20241306, "borough": "BRONX", "zip": "10452", "address": "1075 Nelson Avenue", "date": "2011-04-15", "status": "Closed", "loc": "3+ Family Mixed Use Building", "lat": 40.83465, "lon": -73.92747}, {"id": 22934440, "borough": "BRONX", "zip": "10457", "address": "2099 Webster Avenue", "date": "2012-03-23", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.85249, "lon": -73.898}, {"id": 35915619, "borough": "BRONX", "zip": "10451", "address": "54-98 E 153Rd St", "date": "2017-04-10", "status": "Closed", "loc": "Parking Lot/Garage", "lat": 40.82413, "lon": -73.9282}, {"id": 25069134, "borough": "BRONX", "zip": "10451", "address": "684 Courtlandt Avenue", "date": "2013-02-25", "status": "Closed", "loc": "3+ Family Mixed Use Building", "lat": 40.81968, "lon": -73.91813}, {"id": 35025535, "borough": "BRONX", "zip": "10451", "address": "900 Grandconcourse", "date": "2016-12-15", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.82741, "lon": -73.92228}, {"id": 25508876, "borough": "BRONX", "zip": "10472", "address": "1215 Wheeler Avenue", "date": "2013-05-08", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.82914, "lon": -73.88027}, {"id": 17566085, "borough": "BRONX", "zip": "10461", "address": "2137 Lurting Avenue", "date": "2010-07-02", "status": "Closed", "loc": "Vacant Lot", "lat": 40.85517, "lon": -73.85833}, {"id": 35325470, "borough": "BRONX", "zip": "10457", "address": "346 East 173Rd Street", "date": "2017-01-24", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.84323, "lon": -73.90525}, {"id": 35292920, "borough": "BRONX", "zip": "10459", "address": "1226 Prospect Avenue", "date": "2017-01-20", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.82698, "lon": -73.89857}, {"id": 30488855, "borough": "BRONX", "zip": "10469", "address": "3406 Bronxwood Avenue", "date": "2015-04-26", "status": "Closed", "loc": "School/Pre-School", "lat": 40.87475, "lon": -73.86091}, {"id": 33783036, "borough": "BRONX", "zip": "10461", "address": "3108 Wilkinson Avenue", "date": "2016-07-07", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.85165, "lon": -73.82864}, {"id": 20559967, "borough": "BRONX", "zip": "10474", "address": "770 Bryant Avenue", "date": "2011-06-03", "status": "Closed", "loc": "3+ Family Mixed Use Building", "lat": 40.81613, "lon": -73.88594}, {"id": 31095054, "borough": "BRONX", "zip": "10468", "address": "2486 Davidson Avenue", "date": "2015-07-16", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.86355, "lon": -73.90134}, {"id": 21062060, "borough": "BRONX", "zip": "10473", "address": "562 Bolton Avenue", "date": "2011-08-18", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.81677, "lon": -73.85806}, {"id": 35537751, "borough": "BRONX", "zip": "10459", "address": "1453 Bryant Avenue", "date": "2017-02-21", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.83128, "lon": -73.88823}, {"id": 31806199, "borough": "BRONX", "zip": "10452", "address": "1074 Summit Avenue", "date": "2015-10-26", "status": "Pending", "loc": "3+ Family Mixed Use Building", "lat": 40.83518, "lon": -73.92908}, {"id": 31183141, "borough": "BRONX", "zip": "10469", "address": "2930 Tenbroeck Avenue", "date": "2015-07-28", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.86829, "lon": -73.85278}, {"id": 38814930, "borough": "BRONX", "zip": "10452", "address": "1214 Shakespeare Avenue", "date": "2018-03-29", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.83716, "lon": -73.9233}, {"id": 30282760, "borough": "BRONX", "zip": "10457", "address": "1757 Topping Avenue", "date": "2015-03-28", "status": "Assigned", "loc": "3+ Family Apt. Building", "lat": 40.84563, "lon": -73.90569}, {"id": 19984439, "borough": "BRONX", "zip": "10472", "address": "1250 Leland Avenue", "date": "2011-03-08", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.83152, "lon": -73.86339}, {"id": 22797537, "borough": "BRONX", "zip": "10458", "address": "3021 Briggs Avenue", "date": "2012-02-29", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.87262, "lon": -73.88359}, {"id": 37963956, "borough": "BRONX", "zip": "10459", "address": "835 Home Street", "date": "2017-12-18", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.82782, "lon": -73.89876}, {"id": 22945192, "borough": "BRONX", "zip": "10452", "address": "1187 Anderson Avenue", "date": "2012-03-25", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.83679, "lon": -73.92372}, {"id": 23114489, "borough": "BRONX", "zip": "10468", "address": "2719 Sedgwick Avenue", "date": "2012-04-24", "status": "Closed", "loc": "3+ Family Mixed Use Building", "lat": 40.87024, "lon": -73.90292}, {"id": 30658174, "borough": "BRONX", "zip": "10468", "address": "85 Strong Street", "date": "2015-05-19", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.87105, "lon": -73.89822}, {"id": 36586342, "borough": "BRONX", "zip": "10474", "address": "617 Coster Street", "date": "2017-06-30", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.81267, "lon": -73.88697}, {"id": 31402279, "borough": "BRONX", "zip": "10453", "address": "1775 Davidson Avenue", "date": "2015-08-27", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.84881, "lon": -73.91272}, {"id": 26055752, "borough": "BRONX", "zip": "10458", "address": "518 East 187 Street", "date": "2013-08-02", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.85699, "lon": -73.8903}, {"id": 32725508, "borough": "BRONX", "zip": "10468", "address": "3235 Grand Concourse", "date": "2016-02-19", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.87769, "lon": -73.88593}, {"id": 35776452, "borough": "BRONX", "zip": "10456", "address": "1291 Sheridan Avenue", "date": "2017-03-24", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.83616, "lon": -73.91466}, {"id": 36924874, "borough": "BRONX", "zip": "10473", "address": "2025 Seward Avenue", "date": "2017-08-11", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.82044, "lon": -73.85366}, {"id": 33446931, "borough": "BRONX", "zip": "10452", "address": "951 Woodcrest Avenue", "date": "2016-05-26", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.83139, "lon": -73.92897}, {"id": 33055944, "borough": "BRONX", "zip": "10462", "address": "1995 Birchall Avenue", "date": "2016-04-04", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.84944, "lon": -73.8681}, {"id": 15669882, "borough": "BRONX", "zip": "10452", "address": "1304 Merriam Avenue", "date": "2010-01-06", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.84053, "lon": -73.92623}, {"id": 34274755, "borough": "BRONX", "zip": "10458", "address": "3029 Briggs Avenue", "date": "2016-09-08", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.87302, "lon": -73.88341}, {"id": 28657546, "borough": "BRONX", "zip": "10454", "address": "278 Brook Avenue", "date": "2014-08-10", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.80851, "lon": -73.91865}, {"id": 24328758, "borough": "BRONX", "zip": "10454", "address": "351 East 138 Street", "date": "2012-11-03", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.80972, "lon": -73.92433}, {"id": 21721618, "borough": "BRONX", "zip": "10467", "address": "288 East 211 Street", "date": "2011-10-24", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.87999, "lon": -73.87442}, {"id": 22265314, "borough": "BRONX", "zip": "10451", "address": "890 Morris Avenue", "date": "2011-12-05", "status": "Closed", "loc": "3+ Family Mixed Use Building", "lat": 40.82606, "lon": -73.91818}, {"id": 34444030, "borough": "QUEENS", "zip": "11691", "address": "10-06 Neilson Street", "date": "2016-10-01", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.60357, "lon": -73.74741}, {"id": 27784339, "borough": "QUEENS", "zip": "11694", "address": "256 Beach 132 Street", "date": "2014-04-04", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.57643, "lon": -73.85122}, {"id": 24304529, "borough": "QUEENS", "zip": "11378", "address": "73-33 53 Road", "date": "2012-11-01", "status": "Closed", "loc": "Construction Site", "lat": 40.73054, "lon": -73.88933}, {"id": 20528537, "borough": "QUEENS", "zip": "11385", "address": "1715 Palmetto Street", "date": "2011-05-29", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.70206, "lon": -73.90847}, {"id": 21415879, "borough": "QUEENS", "zip": "11411", "address": "118-32 Francis Lewis Boulevard", "date": "2011-09-12", "status": "Closed", "loc": "Vacant Building", "lat": 40.69441, "lon": -73.74544}, {"id": 37490326, "borough": "QUEENS", "zip": "11691", "address": "29-10 Brookhaven Avenue", "date": "2017-10-21", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.59821, "lon": -73.76273}, {"id": 26420078, "borough": "QUEENS", "zip": "11694", "address": "245 Beach 117 Street", "date": "2013-10-02", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.58028, "lon": -73.83856}, {"id": 25557472, "borough": "QUEENS", "zip": "11372", "address": "33-35 76 Street", "date": "2013-05-17", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.75427, "lon": -73.89081}, {"id": 39304177, "borough": "QUEENS", "zip": "11377", "address": "57-10 Roosevelt Avenue", "date": "2018-05-28", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.74514, "lon": -73.9071}, {"id": 33930482, "borough": "QUEENS", "zip": "11379", "address": "62-11 Eliot Avenue", "date": "2016-07-25", "status": "Pending", "loc": "1-2 Family Dwelling", "lat": 40.71531, "lon": -73.89977}, {"id": 16650081, "borough": "QUEENS", "zip": "11412", "address": "115-12 203 Street", "date": "2010-05-13", "status": "Pending", "loc": "1-2 Family Dwelling", "lat": 40.69835, "lon": -73.75095}, {"id": 23396109, "borough": "QUEENS", "zip": "11426", "address": "250-10 Grand Central Parkway", "date": "2012-06-11", "status": "Closed", "loc": "Parking Lot/Garage", "lat": 40.75285, "lon": -73.72395}, {"id": 23605118, "borough": "QUEENS", "zip": "11103", "address": "28-14 47 Street", "date": "2012-07-12", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.76243, "lon": -73.90847}, {"id": 33980248, "borough": "QUEENS", "zip": "11435", "address": "80-20 138 Street", "date": "2016-08-01", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.71588, "lon": -73.82148}, {"id": 31147721, "borough": "QUEENS", "zip": "11106", "address": "25-22 34 Avenue", "date": "2015-07-23", "status": "Closed", "loc": "Commercial Building", "lat": 40.76115, "lon": -73.93041}, {"id": 23716816, "borough": "QUEENS", "zip": "11364", "address": "61-38 232 Street", "date": "2012-07-31", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.75078, "lon": -73.74637}, {"id": 23098831, "borough": "QUEENS", "zip": "11412", "address": "115-51 201 Street", "date": "2012-04-21", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.69719, "lon": -73.75241}, {"id": 34340588, "borough": "QUEENS", "zip": "11373", "address": "90-34 Corona Avenue", "date": "2016-09-16", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.74186, "lon": -73.87421}, {"id": 27595355, "borough": "QUEENS", "zip": "11368", "address": "34-27 107 Street", "date": "2014-03-08", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.75541, "lon": -73.86146}, {"id": 36189692, "borough": "QUEENS", "zip": "11357", "address": "169-08 19 Avenue", "date": "2017-05-15", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.78045, "lon": -73.79452}, {"id": 23328369, "borough": "QUEENS", "zip": "11691", "address": "10-12 Gipson Street", "date": "2012-05-30", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.60285, "lon": -73.75943}, {"id": 18420332, "borough": "QUEENS", "zip": "11379", "address": "64-15 84 Street", "date": "2010-08-05", "status": "Closed", "loc": "Parking Lot/Garage", "lat": 40.72116, "lon": -73.86948}, {"id": 21537969, "borough": "QUEENS", "zip": "11357", "address": "157-42 19 Avenue", "date": "2011-09-28", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.78123, "lon": -73.80439}, {"id": 30358672, "borough": "QUEENS", "zip": "11101", "address": "38-03 28 Street", "date": "2015-04-08", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.75483, "lon": -73.93447}, {"id": 30509559, "borough": "QUEENS", "zip": "11377", "address": "37-15 55 Street", "date": "2015-04-29", "status": "Closed", "loc": "Commercial Building", "lat": 40.75058, "lon": -73.90712}, {"id": 34150020, "borough": "QUEENS", "zip": "11378", "address": "54 Street", "date": "2016-08-22", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.71739, "lon": -73.91454}, {"id": 18873268, "borough": "QUEENS", "zip": "11434", "address": "160-26 131 Avenue", "date": "2010-10-12", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.67469, "lon": -73.77918}, {"id": 31420962, "borough": "QUEENS", "zip": "11372", "address": "73 Street", "date": "2015-08-29", "status": "Assigned", "loc": "Other (Explain Below)", "lat": 40.748, "lon": -73.89256}, {"id": 26220761, "borough": "QUEENS", "zip": "11368", "address": "45-14 Junction Boulevard", "date": "2013-08-29", "status": "Pending", "loc": "1-2 Family Dwelling", "lat": 40.7445, "lon": -73.8678}, {"id": 29071762, "borough": "QUEENS", "zip": "11363", "address": "43-60 Douglaston Parkway", "date": "2014-10-14", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.76677, "lon": -73.74607}, {"id": 26164854, "borough": "QUEENS", "zip": "11412", "address": "104-28 191 Street", "date": "2013-08-20", "status": "Closed", "loc": "Vacant Lot", "lat": 40.70641, "lon": -73.7665}, {"id": 26322120, "borough": "QUEENS", "zip": "11412", "address": "115-54 194 Street", "date": "2013-09-16", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.69497, "lon": -73.75892}, {"id": 25725975, "borough": "QUEENS", "zip": "11435", "address": "111-47 145 Street", "date": "2013-06-12", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.68651, "lon": -73.79978}, {"id": 24921234, "borough": "QUEENS", "zip": "11421", "address": "80-87 88 Avenue", "date": "2013-02-01", "status": "Pending", "loc": "1-2 Family Dwelling", "lat": 40.69012, "lon": -73.86113}, {"id": 39352715, "borough": "QUEENS", "zip": "11416", "address": "97-42 104 Street", "date": "2018-06-02", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.68765, "lon": -73.83976}, {"id": 20897742, "borough": "QUEENS", "zip": "11365", "address": "165-14 Jewel Avenue", "date": "2011-07-24", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.73162, "lon": -73.80384}, {"id": 30399708, "borough": "QUEENS", "zip": "11370", "address": "72-05 Astoria Boulevard", "date": "2015-04-14", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.76704, "lon": -73.89676}, {"id": 25157743, "borough": "QUEENS", "zip": "11420", "address": "111 Avenue", "date": "2013-03-11", "status": "Closed", "loc": "Vacant Lot", "lat": 40.68315, "lon": -73.812}, {"id": 18460764, "borough": "QUEENS", "zip": "11373", "address": "41-51 74 Street", "date": "2010-08-11", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.74415, "lon": -73.8909}, {"id": 26203054, "borough": "QUEENS", "zip": "11374", "address": "95-07 63 Drive", "date": "2013-08-27", "status": "Closed", "loc": "Commercial Building", "lat": 40.72943, "lon": -73.86278}, {"id": 16876511, "borough": "STATEN ISLAND", "zip": "10314", "address": "1430 Richmond Avenue", "date": "2010-06-16", "status": "Pending", "loc": "Commercial Building", "lat": 40.61341, "lon": -74.15841}, {"id": 15890248, "borough": "STATEN ISLAND", "zip": "10306", "address": "179 Kiswick Street", "date": "2010-01-30", "status": "Pending", "loc": "1-2 Family Dwelling", "lat": 40.57467, "lon": -74.09574}, {"id": 25826881, "borough": "STATEN ISLAND", "zip": "10306", "address": "Richmond Road", "date": "2013-06-26", "status": "Closed", "loc": "Vacant Lot", "lat": 40.58244, "lon": -74.10977}, {"id": 36923956, "borough": "STATEN ISLAND", "zip": "10308", "address": "29 Ainsworth Avenue", "date": "2017-08-11", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.55347, "lon": -74.13981}, {"id": 39467519, "borough": "STATEN ISLAND", "zip": "10312", "address": "764 Katan Avenue", "date": "2018-06-14", "status": "Assigned", "loc": "1-2 Family Dwelling", "lat": 40.54987, "lon": -74.17293}, {"id": 28986659, "borough": "STATEN ISLAND", "zip": "10302", "address": "30 Barrett Avenue", "date": "2014-10-01", "status": "Pending", "loc": "Commercial Building", "lat": 40.62575, "lon": -74.1366}, {"id": 18484402, "borough": "STATEN ISLAND", "zip": "10308", "address": "18 Hillcrest Avenue", "date": "2010-08-14", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.54644, "lon": -74.15205}, {"id": 16399769, "borough": "STATEN ISLAND", "zip": "10304", "address": "242 Talbot Place", "date": "2010-04-08", "status": "Pending", "loc": "1-2 Family Dwelling", "lat": 40.6199, "lon": -74.07472}, {"id": 18764429, "borough": "STATEN ISLAND", "zip": "10309", "address": "132 Pleasant Plains Avenue", "date": "2010-09-25", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.52361, "lon": -74.22076}, {"id": 30763413, "borough": "STATEN ISLAND", "zip": "10314", "address": "545 Watchogue Road", "date": "2015-06-03", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.61729, "lon": -74.14939}, {"id": 30498358, "borough": "STATEN ISLAND", "zip": "10306", "address": "6 Maple Terrace", "date": "2015-04-28", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.56379, "lon": -74.10068}, {"id": 17606239, "borough": "STATEN ISLAND", "zip": "10314", "address": "Cambridge Avenue", "date": "2010-07-08", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.61653, "lon": -74.14914}, {"id": 23124768, "borough": "STATEN ISLAND", "zip": "10301", "address": "62 Belmont Place", "date": "2012-04-26", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.64345, "lon": -74.0803}, {"id": 20710848, "borough": "STATEN ISLAND", "zip": "10304", "address": "62 Newberry Avenue", "date": "2011-06-25", "status": "Closed", "loc": "1-2 Family Mixed Use Building", "lat": 40.59486, "lon": -74.09376}, {"id": 35676128, "borough": "STATEN ISLAND", "zip": "10302", "address": "185 Trantor Place", "date": "2017-03-11", "status": "Closed", "loc": "3+ Family Apt. Building", "lat": 40.62916, "lon": -74.14439}, {"id": 38607758, "borough": "STATEN ISLAND", "zip": "10304", "address": "68 Upton Street", "date": "2018-03-04", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.60017, "lon": -74.09664}, {"id": 39260144, "borough": "STATEN ISLAND", "zip": "10312", "address": "89 Jeanette Avenue", "date": "2018-05-22", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.54248, "lon": -74.17417}, {"id": 25275346, "borough": "STATEN ISLAND", "zip": "10301", "address": "217 Stanley Avenue", "date": "2013-03-29", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.63435, "lon": -74.09262}, {"id": 21052969, "borough": "STATEN ISLAND", "zip": "10306", "address": "58 West Cedarview Avenue", "date": "2011-08-17", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.56657, "lon": -74.13572}, {"id": 26429797, "borough": "STATEN ISLAND", "zip": "10306", "address": "112 Kelvin Avenue", "date": "2013-10-03", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.55406, "lon": -74.13391}, {"id": 16829810, "borough": "STATEN ISLAND", "zip": "10304", "address": "85 Thompson Street", "date": "2010-06-09", "status": "Pending", "loc": "3+ Family Apt. Building", "lat": 40.62588, "lon": -74.07678}, {"id": 27646756, "borough": "STATEN ISLAND", "zip": "10314", "address": "153 Joseph Avenue", "date": "2014-03-16", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.59941, "lon": -74.13685}, {"id": 33028843, "borough": "STATEN ISLAND", "zip": "10307", "address": "5285 Arthur Kill Road", "date": "2016-03-31", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.51483, "lon": -74.24558}, {"id": 28365341, "borough": "STATEN ISLAND", "zip": "10306", "address": "210 Milton Avenue", "date": "2014-06-29", "status": "Closed", "loc": "Vacant Lot", "lat": 40.56177, "lon": -74.10666}, {"id": 36410808, "borough": "STATEN ISLAND", "zip": "10303", "address": "1825 Forest Avenue", "date": "2017-06-10", "status": "Closed", "loc": "Commercial Building", "lat": 40.62522, "lon": -74.14962}, {"id": 28951219, "borough": "STATEN ISLAND", "zip": "10314", "address": "96 Amsterdam Avenue", "date": "2014-09-25", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.60266, "lon": -74.16537}, {"id": 37705945, "borough": "STATEN ISLAND", "zip": "10314", "address": "219 Wardwell Avenue", "date": "2017-11-15", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.61803, "lon": -74.13273}, {"id": 36723815, "borough": "STATEN ISLAND", "zip": "10301", "address": "315 Forest Avenue", "date": "2017-07-17", "status": "Closed", "loc": "Day Care/Nursery", "lat": 40.63139, "lon": -74.09933}, {"id": 26555762, "borough": "STATEN ISLAND", "zip": "10305", "address": "204 Alter Avenue", "date": "2013-10-25", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.5902, "lon": -74.09374}, {"id": 20821875, "borough": "STATEN ISLAND", "zip": "10307", "address": "233 Swinnerton Street", "date": "2011-07-13", "status": "Closed", "loc": "Vacant Lot", "lat": 40.50301, "lon": -74.24575}, {"id": 29037264, "borough": "STATEN ISLAND", "zip": "10314", "address": "450 Slosson Avenue", "date": "2014-10-08", "status": "Closed", "loc": "Vacant Building", "lat": 40.60913, "lon": -74.11647}, {"id": 39395294, "borough": "STATEN ISLAND", "zip": "10312", "address": "Katan Avenue", "date": "2018-06-07", "status": "Assigned", "loc": "Other (Explain Below)", "lat": 40.54982, "lon": -74.17339}, {"id": 36290402, "borough": "STATEN ISLAND", "zip": "10303", "address": "21 Cedarwood Court", "date": "2017-05-27", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.62516, "lon": -74.16539}, {"id": 18864912, "borough": "STATEN ISLAND", "zip": "10312", "address": "106 Everton Place", "date": "2010-10-10", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.54815, "lon": -74.19473}, {"id": 34158672, "borough": "STATEN ISLAND", "zip": "10303", "address": "402 Simonson Avenue", "date": "2016-08-23", "status": "Closed", "loc": "Vacant Lot", "lat": 40.62672, "lon": -74.15298}, {"id": 28852271, "borough": "STATEN ISLAND", "zip": "10304", "address": "203 Targee Street", "date": "2014-09-10", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.62223, "lon": -74.08403}, {"id": 31662698, "borough": "STATEN ISLAND", "zip": "10309", "address": "43 Morris Street", "date": "2015-10-02", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.55365, "lon": -74.21098}, {"id": 33332280, "borough": "STATEN ISLAND", "zip": "10306", "address": "9 Hempstead Avenue", "date": "2016-05-11", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.57333, "lon": -74.09316}, {"id": 18351906, "borough": "STATEN ISLAND", "zip": "10314", "address": "444 Manor Road", "date": "2010-07-27", "status": "Closed", "loc": "Other (Explain Below)", "lat": 40.61682, "lon": -74.1236}, {"id": 26274765, "borough": "STATEN ISLAND", "zip": "10314", "address": "203 Melba Street", "date": "2013-09-07", "status": "Closed", "loc": "1-2 Family Dwelling", "lat": 40.60675, "lon": -74.12487}]};
+
+    let currentBorough = "ALL";
+    let showZipCircles = true;
+    let showSamplePins = false;
+
+    // Esri ArcGIS objects
+    let esriView = null;
+    let zipGraphicsLayer = null;
+    let pinGraphicsLayer = null;
+    let esriGraphicClass = null;
+    let esriLoaded = false;
+
+    // Fallback offline map state
+    let fbZoom = 1, fbPanX = 0, fbPanY = 0;
+
+    // Tab Navigation
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".tab-content").forEach(c => c.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById(btn.dataset.tab).classList.add("active");
+        renderAll();
+        if (btn.dataset.tab === "map" && !esriView && !esriLoaded) {
+          initEsriMap();
+        }
+      });
+    });
+
+    // Borough Filter Listener
+    document.getElementById("boroughFilter").addEventListener("change", (e) => {
+      currentBorough = e.target.value;
+      renderAll();
+      updateMapLayers();
+    });
+
+    function renderKPIs() {
+      const s = DATA.summary[currentBorough];
+      const cityTotal = DATA.summary.ALL.total;
+      document.getElementById("kpiTotal").textContent = s.total.toLocaleString();
+      document.getElementById("kpiTotalSub").textContent = currentBorough === "ALL"
+        ? "Across all 5 NYC boroughs (2010–2018)"
+        : `${((s.total / cityTotal) * 100).toFixed(1)}% of all NYC sightings`;
+
+      document.getElementById("kpiTopBorough").textContent = s.topBorough;
+      document.getElementById("kpiTopBoroughSub").textContent = currentBorough === "ALL"
+        ? `${s.topCount.toLocaleString()} sightings (${((s.topCount / cityTotal) * 100).toFixed(1)}%)`
+        : "Selected borough filter active";
+
+      const closedPct = s.total > 0 ? ((s.closed / s.total) * 100).toFixed(1) : "0.0";
+      document.getElementById("kpiClosedPct").textContent = closedPct + "%";
+      document.getElementById("kpiClosedSub").textContent = `${s.closed.toLocaleString()} closed of ${s.total.toLocaleString()}`;
+
+      document.getElementById("kpiAvgDays").textContent = s.avgDays.toFixed(1) + " days";
+      document.getElementById("kpiMedDays").textContent = `Median turnaround: ${s.medDays.toFixed(1)} days`;
+    }
+
+    function drawBarChart() {
+      const canvas = document.getElementById("boroughChart");
+      const ctx = canvas.getContext("2d");
+      const dpr = window.devicePixelRatio || 2;
+      const w = canvas.clientWidth || 500;
+      const h = 310;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, w, h);
+
+      const items = DATA.boroughComparison;
+      const maxVal = Math.max(...items.map(d => d.count));
+      const padL = 55, padB = 38, padT = 26, padR = 20;
+      const chartW = w - padL - padR;
+      const chartH = h - padT - padB;
+      const barW = (chartW / items.length) * 0.52;
+
+      // Grid lines
+      ctx.strokeStyle = "#273554";
+      ctx.lineWidth = 1;
+      for (let g = 0; g <= 4; g++) {
+        const gy = padT + (chartH / 4) * g;
+        ctx.beginPath();
+        ctx.moveTo(padL, gy);
+        ctx.lineTo(w - padR, gy);
+        ctx.stroke();
+      }
+
+      items.forEach((d, i) => {
+        const x = padL + (i + 0.5) * (chartW / items.length) - barW / 2;
+        const barH = (d.count / maxVal) * chartH;
+        const y = padT + chartH - barH;
+
+        const isSelected = currentBorough === "ALL" || d.key === currentBorough;
+        ctx.fillStyle = isSelected ? "#38bdf8" : "#293856";
+        ctx.beginPath();
+        ctx.roundRect(x, y, barW, barH, [6, 6, 0, 0]);
+        ctx.fill();
+
+        ctx.fillStyle = isSelected ? "#f1f5f9" : "#64748b";
+        ctx.font = "bold 11px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(d.count.toLocaleString(), x + barW / 2, y - 7);
+
+        ctx.fillStyle = isSelected ? "#cbd5e1" : "#64748b";
+        ctx.font = "11px sans-serif";
+        ctx.fillText(d.name, x + barW / 2, h - 14);
+      });
+    }
+
+    function drawDonutChart() {
+      const canvas = document.getElementById("locationChart");
+      const ctx = canvas.getContext("2d");
+      const dpr = window.devicePixelRatio || 2;
+      const w = canvas.clientWidth || 500;
+      const h = 310;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, w, h);
+
+      const locObj = DATA.summary[currentBorough].locations;
+      const palette = ["#38bdf8", "#34d399", "#fbbf24", "#f43f5e", "#a78bfa", "#fb923c", "#94a3b8"];
+      const sorted = Object.entries(locObj)
+        .map(([label, count]) => ({ label, count }))
+        .sort((a, b) => b.count - a.count);
+
+      const top5 = sorted.slice(0, 5);
+      const restCount = sorted.slice(5).reduce((acc, item) => acc + item.count, 0);
+      if (restCount > 0) top5.push({ label: "Other Categories", count: restCount });
+
+      const total = top5.reduce((acc, d) => acc + d.count, 0);
+      const cx = Math.min(w * 0.27, 135), cy = h * 0.5, r = 88, innerR = 50;
+      let startAngle = -Math.PI / 2;
+
+      top5.forEach((d, i) => {
+        const color = palette[i % palette.length];
+        const slice = (d.count / total) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, startAngle, startAngle + slice);
+        ctx.arc(cx, cy, innerR, startAngle + slice, startAngle, true);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+        startAngle += slice;
+
+        // Legend
+        const lx = cx + r + 24;
+        const ly = 42 + i * 40;
+        ctx.fillStyle = color;
+        ctx.fillRect(lx, ly, 12, 12);
+        ctx.fillStyle = "#f1f5f9";
+        ctx.font = "11px sans-serif";
+        ctx.textAlign = "left";
+        const pct = ((d.count / total) * 100).toFixed(1);
+        ctx.fillText(`${d.label}`, lx + 18, ly + 10);
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "10px sans-serif";
+        ctx.fillText(`${d.count.toLocaleString()} (${pct}%)`, lx + 18, ly + 23);
+      });
+    }
+
+    function drawTrendChart() {
+      const canvas = document.getElementById("trendChart");
+      const ctx = canvas.getContext("2d");
+      const dpr = window.devicePixelRatio || 2;
+      const w = canvas.clientWidth || 900;
+      const h = 350;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, w, h);
+
+      const mObj = DATA.summary[currentBorough].monthly;
+      const months = DATA.allMonths;
+      const series = months.map(ym => ({ ym, val: mObj[ym] || 0 }));
+
+      // Ordinary Least Squares Linear Regression
+      const n = series.length;
+      let sumX = 0, sumY = 0, sumXY = 0, sumXX = 0;
+      series.forEach((pt, idx) => {
+        sumX += idx;
+        sumY += pt.val;
+        sumXY += idx * pt.val;
+        sumXX += idx * idx;
+      });
+      const slope = (n * sumXY - sumX * sumY) / (n * sumXX - sumX * sumX);
+      const intercept = (sumY - slope * sumX) / n;
+
+      const direction = slope >= 0 ? "Upward Trajectory" : "Downward Trajectory";
+      const sign = slope >= 0 ? "+" : "";
+      document.getElementById("trendBadge").textContent =
+        `${direction} • Slope: ${sign}${slope.toFixed(2)} sightings/month`;
+
+      const forecastSteps = 12; // 12-month future projection
+      const totalPts = n + forecastSteps;
+      const maxVal = Math.max(...series.map(s => s.val), intercept + slope * (totalPts - 1)) * 1.12;
+
+      const padL = 55, padR = 30, padT = 20, padB = 34;
+      const cw = w - padL - padR, ch = h - padT - padB;
+
+      // Grid & Y-axis labels
+      ctx.strokeStyle = "#273554";
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "11px sans-serif";
+      ctx.textAlign = "right";
+      for (let g = 0; g <= 4; g++) {
+        const val = Math.round((maxVal / 4) * (4 - g));
+        const gy = padT + (ch / 4) * g;
+        ctx.beginPath();
+        ctx.moveTo(padL, gy);
+        ctx.lineTo(w - padR, gy);
+        ctx.stroke();
+        ctx.fillText(val.toLocaleString(), padL - 8, gy + 4);
+      }
+
+      // Forecast shaded region
+      const forecastStartX = padL + ((n - 1) / (totalPts - 1)) * cw;
+      ctx.fillStyle = "rgba(251, 191, 36, 0.06)";
+      ctx.fillRect(forecastStartX, padT, padL + cw - forecastStartX, ch);
+
+      // Actual data line
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      series.forEach((pt, idx) => {
+        const x = padL + (idx / (totalPts - 1)) * cw;
+        const y = padT + ch - (pt.val / maxVal) * ch;
+        if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      // Linear Regression + Forecast dashed line
+      ctx.strokeStyle = "#fbbf24";
+      ctx.setLineDash([7, 5]);
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      const y0 = padT + ch - (intercept / maxVal) * ch;
+      const yEnd = padT + ch - ((intercept + slope * (totalPts - 1)) / maxVal) * ch;
+      ctx.moveTo(padL, y0);
+      ctx.lineTo(padL + cw, yEnd);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Year labels on X-axis
+      ctx.fillStyle = "#94a3b8";
+      ctx.textAlign = "center";
+      series.forEach((pt, idx) => {
+        if (pt.ym.endsWith("-01")) {
+          const x = padL + (idx / (totalPts - 1)) * cw;
+          ctx.fillText(pt.ym.slice(0, 4), x, h - 12);
+        }
+      });
+      ctx.fillStyle = "#fbbf24";
+      ctx.fillText("Forecast →", forecastStartX + (padL + cw - forecastStartX) / 2, padT + 14);
+    }
+
+    function renderHeatmap() {
+      const table = document.getElementById("heatmapTable");
+      const hm = DATA.summary[currentBorough].heatmap;
+      const years = [2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018];
+      const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+      let allVals = [];
+      years.forEach(yr => {
+        for (let m = 1; m <= 12; m++) {
+          if (!(yr === 2018 && m > 6)) allVals.push(hm[yr][m]);
+        }
+      });
+      const minV = Math.min(...allVals);
+      const maxV = Math.max(...allVals);
+
+      let html = "<thead><tr><th style='text-align:left;'>Month</th>" + years.map(y => `<th>${y}</th>`).join("") + "</tr></thead><tbody>";
+      monthNames.forEach((mLabel, idx) => {
+        const mNum = idx + 1;
+        html += `<tr><td class="row-label">${mLabel}</td>`;
+        years.forEach(yr => {
+          if (yr === 2018 && mNum > 6) {
+            html += `<td style="color:#475569; background:#0f172a;">—</td>`;
+          } else {
+            const val = hm[yr][mNum];
+            const norm = maxV > minV ? (val - minV) / (maxV - minV) : 0;
+            // Light cyan-blue (low) to deep crimson-indigo (peak)
+            const r = Math.round(30 + norm * 214);
+            const g = Math.round(144 - norm * 90);
+            const b = Math.round(220 - norm * 120);
+            const alpha = (0.16 + norm * 0.76).toFixed(2);
+            html += `<td style="background:rgba(${r},${g},${b},${alpha}); color:#f8fafc; font-weight:${norm > 0.65 ? '700' : '400'};">${val.toLocaleString()}</td>`;
+          }
+        });
+        html += "</tr>";
+      });
+      html += "</tbody>";
+      table.innerHTML = html;
+    }
+
+    // Esri ArcGIS Geo Map Initialization
+    function initEsriMap() {
+      if (typeof require === "undefined") {
+        activateFallbackMap();
+        return;
+      }
+      require([
+        "esri/Map",
+        "esri/views/MapView",
+        "esri/layers/GraphicsLayer",
+        "esri/Graphic"
+      ], function(Map, MapView, GraphicsLayer, Graphic) {
+        esriLoaded = true;
+        esriGraphicClass = Graphic;
+
+        const map = new Map({
+          basemap: "dark-gray-vector"
+        });
+
+        zipGraphicsLayer = new GraphicsLayer({ title: "Zip Code Sightings" });
+        pinGraphicsLayer = new GraphicsLayer({ title: "Sample 311 Sighting Pins", visible: showSamplePins });
+        map.addMany([zipGraphicsLayer, pinGraphicsLayer]);
+
+        esriView = new MapView({
+          container: "esriMapDiv",
+          map: map,
+          center: [-73.94, 40.7128],
+          zoom: 10,
+          popup: {
+            dockEnabled: false,
+            collapseEnabled: false
+          }
+        });
+
+        esriView.when(() => {
+          updateMapLayers();
+        }, () => {
+          activateFallbackMap();
+        });
+      });
+    }
+
+    function getZipColor(count) {
+      if (count >= 2000) return [244, 63, 94, 0.85];   // High peak crimson
+      if (count >= 1200) return [245, 158, 11, 0.82];  // Elevated amber
+      if (count >= 500)  return [56, 189, 248, 0.78];  // Moderate sky blue
+      return [186, 230, 253, 0.65];                    // Low light ice blue
+    }
+
+    function updateMapLayers() {
+      if (!esriView || !zipGraphicsLayer || !esriGraphicClass) {
+        drawFallbackMap();
+        return;
+      }
+
+      zipGraphicsLayer.removeAll();
+      pinGraphicsLayer.removeAll();
+
+      const filteredZips = DATA.zips.filter(z => currentBorough === "ALL" || z.borough === currentBorough);
+      filteredZips.forEach(z => {
+        const sizePx = Math.max(10, Math.min(34, 8 + Math.sqrt(z.count) * 0.45));
+        const graphic = new esriGraphicClass({
+          geometry: {
+            type: "point",
+            longitude: z.lon,
+            latitude: z.lat
+          },
+          symbol: {
+            type: "simple-marker",
+            style: "circle",
+            color: getZipColor(z.count),
+            size: sizePx + "px",
+            outline: {
+              color: [248, 250, 252, 0.85],
+              width: 1
+            }
+          },
+          attributes: z,
+          popupTemplate: {
+            title: "NYC Zip Code: {zip} ({borough})",
+            content: "<b>Total Rat Sightings:</b> {count}<br><b>Coordinates:</b> {lat}, {lon}"
+          }
+        });
+        zipGraphicsLayer.add(graphic);
+      });
+
+      const filteredPins = DATA.pins.filter(p => currentBorough === "ALL" || p.borough === currentBorough);
+      filteredPins.forEach(p => {
+        const pinGraphic = new esriGraphicClass({
+          geometry: {
+            type: "point",
+            longitude: p.lon,
+            latitude: p.lat
+          },
+          symbol: {
+            type: "simple-marker",
+            style: "diamond",
+            color: [251, 191, 36, 0.95],
+            size: "11px",
+            outline: {
+              color: [15, 23, 42, 1],
+              width: 1.5
+            }
+          },
+          attributes: p,
+          popupTemplate: {
+            title: "311 Case #{id} — {status}",
+            content: "<b>Address:</b> {address}<br><b>Borough:</b> {borough} ({zip})<br><b>Date Reported:</b> {date}<br><b>Location Type:</b> {loc}"
+          }
+        });
+        pinGraphicsLayer.add(pinGraphic);
+      });
+
+      zipGraphicsLayer.visible = showZipCircles;
+      pinGraphicsLayer.visible = showSamplePins;
+
+      // Center map on selected borough
+      const centers = {
+        ALL: { center: [-73.94, 40.7128], zoom: 10 },
+        BROOKLYN: { center: [-73.9442, 40.6501], zoom: 11 },
+        MANHATTAN: { center: [-73.9712, 40.7831], zoom: 11 },
+        BRONX: { center: [-73.8648, 40.8448], zoom: 11 },
+        QUEENS: { center: [-73.7949, 40.7282], zoom: 11 },
+        "STATEN ISLAND": { center: [-74.1502, 40.5795], zoom: 11 }
+      };
+      if (centers[currentBorough]) {
+        esriView.goTo(centers[currentBorough]);
+      }
+    }
+
+    // Offline Canvas Fallback if user opens without internet connection
+    function activateFallbackMap() {
+      document.getElementById("esriMapDiv").style.display = "none";
+      const fbCanvas = document.getElementById("fallbackMapCanvas");
+      fbCanvas.style.display = "block";
+      document.getElementById("mapStatusNote").textContent =
+        "Offline Geo Canvas Active • Scroll to zoom, drag to pan, hover/click circles & pins";
+      drawFallbackMap();
+    }
+
+    function drawFallbackMap() {
+      const canvas = document.getElementById("fallbackMapCanvas");
+      if (canvas.style.display !== "block") return;
+      const ctx = canvas.getContext("2d");
+      const dpr = window.devicePixelRatio || 2;
+      const w = canvas.clientWidth || 900;
+      const h = canvas.clientHeight || 580;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, w, h);
+
+      const minLon = -74.26, maxLon = -73.70, minLat = 40.49, maxLat = 40.92;
+      const proj = (lat, lon) => ({
+        x: (((lon - minLon) / (maxLon - minLon)) * w * 0.84 + w * 0.08) * fbZoom + fbPanX,
+        y: ((1 - (lat - minLat) / (maxLat - minLat)) * h * 0.84 + h * 0.08) * fbZoom + fbPanY
+      });
+
+      if (showZipCircles) {
+        DATA.zips
+          .filter(z => currentBorough === "ALL" || z.borough === currentBorough)
+          .forEach(z => {
+            const pt = proj(z.lat, z.lon);
+            const r = Math.max(5, Math.min(24, 4 + Math.sqrt(z.count) * 0.35)) * Math.sqrt(fbZoom);
+            const [cr, cg, cb, ca] = getZipColor(z.count);
+            ctx.fillStyle = `rgba(${cr},${cg},${cb},${ca})`;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = "rgba(248,250,252,0.6)";
+            ctx.lineWidth = 0.8;
+            ctx.stroke();
+          });
+      }
+
+      if (showSamplePins) {
+        DATA.pins
+          .filter(p => currentBorough === "ALL" || p.borough === currentBorough)
+          .forEach(p => {
+            const pt = proj(p.lat, p.lon);
+            ctx.fillStyle = "#fbbf24";
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, 5, 0, Math.PI * 2);
+            ctx.fill();
+          });
+      }
+    }
+
+    // Map Toolbar Buttons
+    document.getElementById("btnZipLayer").addEventListener("click", () => {
+      showZipCircles = !showZipCircles;
+      const btn = document.getElementById("btnZipLayer");
+      btn.textContent = `Zip Code Circles: ${showZipCircles ? "ON" : "OFF"}`;
+      btn.style.borderColor = showZipCircles ? "var(--accent)" : "var(--border-color)";
+      if (zipGraphicsLayer) zipGraphicsLayer.visible = showZipCircles;
+      drawFallbackMap();
+    });
+
+    document.getElementById("btnPinLayer").addEventListener("click", () => {
+      showSamplePins = !showSamplePins;
+      const btn = document.getElementById("btnPinLayer");
+      btn.textContent = `Sample Sighting Pins: ${showSamplePins ? "ON" : "OFF"}`;
+      btn.style.borderColor = showSamplePins ? "var(--warning)" : "var(--border-color)";
+      document.getElementById("pinLegendRow").style.display = showSamplePins ? "flex" : "none";
+      if (pinGraphicsLayer) pinGraphicsLayer.visible = showSamplePins;
+      drawFallbackMap();
+    });
+
+    document.getElementById("btnResetMap").addEventListener("click", () => {
+      if (esriView) {
+        esriView.goTo({ center: [-73.94, 40.7128], zoom: 10 });
+      }
+      fbZoom = 1; fbPanX = 0; fbPanY = 0;
+      drawFallbackMap();
+    });
+
+    function renderAll() {
+      renderKPIs();
+      drawBarChart();
+      drawDonutChart();
+      drawTrendChart();
+      renderHeatmap();
+    }
+
+    window.addEventListener("resize", renderAll);
+    renderAll();
+  </script>
+</body>
+</html>
